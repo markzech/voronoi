@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Three standalone Onshape FeatureScripts for Voronoi cells, flat lattice panels and continuous surface patterns. Explore a seeded layout and get the source.">
+  <title>Voronoi for Onshape</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="line"><div class="wrap bar">
+    <a class="brand" href="#top"><img src="assets/mark.svg" width="31" height="33" alt="">Voronoi</a>
+    <nav aria-label="Main"><a href="#preview">Preview</a><a href="#scripts">Scripts</a><a href="#install">Install</a></nav>
+    <a class="git" href="https://github.com/markzech/voronoi">GitHub</a>
+  </div></header>
+  <main id="top">
+    <div class="hero line"><div class="wrap intro">
+      <div class="lead">
+        <p class="label">Onshape FeatureScripts</p>
+        <h1>Voronoi for<br>Onshape<span>.</span></h1>
+        <p>Divide a sketch into cells, turn the edges into ribs, or wrap a continuous lattice around a part.</p>
+        <div class="actions"><a class="primary" href="#scripts">Get the scripts</a><a class="under" href="#install">How to install</a></div>
+      </div>
+      <figure class="model">
+        <div class="stage"><img id="render" src="assets/sleeve.webp" alt="Teal cylindrical shell with continuous rounded Voronoi openings" width="800" height="1193"></div>
+        <figcaption>
+          <div class="toggle" role="group" aria-label="Reference model">
+            <button type="button" aria-pressed="true" id="sleeve">Sleeve</button>
+            <button type="button" aria-pressed="false" id="fold">Fold</button>
+          </div>
+          <span class="mono" id="measure" aria-live="polite">Ø60 × 90 mm · 48 cells</span>
+        </figcaption>
+      </figure>
+    </div></div>
+
+    <section class="line" id="preview"><div class="wrap demo">
+      <div>
+        <p class="label">Planar preview</p>
+        <h2>Try a pattern</h2>
+        <p>Move the sliders to change the spacing. Keep the seed to repeat the layout.</p>
+        <form id="controls">
+          <div class="toggle" role="group" aria-label="Pattern type">
+            <button type="button" id="cells" aria-pressed="false">Cells</button>
+            <button type="button" id="lattice" aria-pressed="true">Lattice</button>
+          </div>
+          <label for="count">Number of cells <output for="count" id="num">30</output></label>
+          <input type="range" id="count" min="2" max="100" value="30">
+          <label for="variation">Cell size variation <output for="variation" id="pct">50%</output></label>
+          <input type="range" id="variation" min="0" max="100" value="50">
+          <div class="rim"><label for="frame"><input id="frame" type="checkbox" checked> Include border</label><button class="under" type="button" id="reset">Reset</button></div>
+        </form>
+      </div>
+      <figure class="drawing">
+        <svg id="pattern" role="img" aria-label="Illustrative Voronoi lattice on a rectangular panel" viewBox="0 0 100 60"></svg>
+        <figcaption><span class="mono">100 × 60 mm</span><button class="shuffle" id="shuffle" type="button">Change seed <b id="seed">42</b></button></figcaption>
+        <p class="note" id="note" aria-live="polite">Illustration with 2 mm ribs. Fit corner radii in Onshape.</p>
+      </figure>
+    </div></section>
+
+    <section id="scripts" class="line"><div class="wrap">
+      <p class="label">Source files</p>
+      <h2>Choose a feature</h2>
+      <p>Each script works independently. Open the source on GitHub and copy the full file.</p>
+      <div class="row"><h3>Voronoi cells</h3><p>Divide a sketch region into profiles or a split surface. Use surface output for holes and splines.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/cells.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi.fs">Source .fs</a></div></div>
+      <div class="row"><h3>Voronoi lattice</h3><p>Give the edges width and round the corners. Set the border to 0 mm for an open panel.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/lattice.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi-Lattice.fs">Source .fs</a></div></div>
+      <div class="row"><h3>Surface Voronoi</h3><p>Carry cells across folds, cylinders, prisms and conical walls. Freeform mode is experimental.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/surfaces.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Surface-Voronoi.fs">Source .fs</a></div></div>
+    </div></section>
+
+    <section id="install" class="line"><div class="wrap installation">
+      <div><p class="label">Setup</p><h2>Install in Onshape</h2><a class="under" href="https://cad.onshape.com/help/Content/PartStudio/add_custom_features.htm">Onshape help</a></div>
+      <ol>
+        <li>Create a <strong>Feature Studio</strong> in your Onshape document. Use a separate tab for each script.</li>
+        <li>Replace the starter text with the full file, including its version and import. Select <strong>Commit</strong>.</li>
+        <li>In a Part Studio, select <strong>Add custom features</strong> and choose the feature from this document.</li>
+      </ol>
+    </div></section>
+  </main>
+  <footer class="wrap bar"><span>Voronoi for Onshape</span><a class="under" href="https://github.com/markzech/voronoi">markzech/voronoi</a></footer>
+</body>
+</html>

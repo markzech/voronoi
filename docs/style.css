@@ -1,0 +1,121 @@
+:root {
+  --ink:#102e36;
+  --deep:#10424c;
+  --muted:#415d62;
+  --line:#ccd9d8;
+  --paper:#f6faf8;
+  --accent:#c44820;
+  font:100%/1.55 "Helvetica Neue",Arial,sans-serif;
+  color:var(--ink);
+  background:var(--paper);
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p,ol,figure {margin:0}
+a,button,input {touch-action:manipulation}
+button,input {font:inherit;cursor:pointer}
+a,button {color:inherit;text-decoration:none}
+button {border:none;background:none;padding:0}
+a:hover,button:hover {color:var(--accent)}
+:focus-visible {outline:3px solid #ca5028;outline-offset:4px}
+.wrap {width:min(1160px,88%);margin:auto}
+.line {border-bottom:1px solid var(--line)}
+.bar,nav,.brand,.actions,figcaption,.rim,.row>div {display:flex;align-items:center}
+.bar,figcaption,.rim {justify-content:space-between}
+.bar {min-height:80px;gap:24px}
+.brand {font-size:1.45rem;font-weight:700;letter-spacing:-.05em;gap:10px}
+nav {gap:36px;margin-left:auto;margin-right:24px}
+nav a,.git,.source,.primary,.under,button {font-weight:600;font-size:.95rem}
+.git,.source {border:1px solid #91aaaa;padding:9px 18px;border-radius:6px}
+.git:hover,.source:hover {border-color:var(--accent)}
+.hero {overflow:hidden;background:linear-gradient(105deg,#f6faf8 35%,#e0eeed)}
+.intro,.demo,.installation {display:grid;align-items:center}
+.intro {grid-template-columns:52% 48%;min-height:clamp(530px,44vw,635px)}
+.lead {position:relative;z-index:1;padding:52px 0}
+.label,.mono,output,.shuffle b {font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+.label {text-transform:uppercase;letter-spacing:.11em;font-size:.83rem;font-weight:700;color:#31646a;margin-bottom:18px}
+h1,h2,h3 {font-weight:600;letter-spacing:-.06em;line-height:1.04}
+h1 {font-size:clamp(4.3rem,7.45vw,6.85rem);line-height:.96;margin-left:-.055em}
+h1 span {color:var(--accent)}
+h2 {font-size:clamp(2.4rem,4vw,3.8rem);margin-bottom:20px}
+h3 {font-size:clamp(1.35rem,2.1vw,1.9rem);letter-spacing:-.04em}
+p,li {color:var(--muted);font-size:1.12rem}
+.lead>p:not(.label) {font-size:clamp(1.15rem,1.6vw,1.35rem);max-width:22em;margin:28px 0 34px;line-height:1.47}
+.actions,.row>div {gap:26px}
+.primary {background:var(--deep);color:white;padding:15px 25px;border-radius:6px}
+.primary:hover,.toggle [aria-pressed=true]:hover {background:#21616b;color:white}
+.under {text-decoration:underline;text-underline-offset:.32em;text-decoration-color:#8fa4a4}
+.model {position:relative;padding:26px 0 28px}
+.model:before {content:"";position:absolute;inset:-80px -30vw -80px -8vw;background:radial-gradient(#5c8c8f55 .9px, transparent .95px) center / 20px 20px;mask-image:linear-gradient(90deg,transparent 0%,black 32%);pointer-events:none}
+.stage {position:relative;display:grid;place-items:center;height:clamp(405px,36vw,523px)}
+#render {display:block;position:absolute;max-width:95%;height:100%;width:auto;object-fit:contain;transform:rotate(15deg);filter:drop-shadow(14px 20px 13px #153d4338)}
+#render.fold {transform:none}
+figcaption {gap:12px;position:relative;flex-wrap:wrap;margin-top:22px}
+.model figcaption {max-width:440px;margin-inline:auto}
+.mono {font-size:.87rem;font-weight:500;letter-spacing:-.02em}
+.toggle {display:inline-flex;gap:2px;padding:3px;border:1px solid #b1c8c9;background:var(--paper);border-radius:8px}
+.toggle button {font-size:.9rem;padding:6px 15px;border-radius:5px}
+.toggle [aria-pressed=true] {background:var(--deep);color:white}
+section>.wrap {padding-block:clamp(58px,7vw,100px)}
+.demo {grid-template-columns:34% 55%;justify-content:space-between}
+#controls {margin-top:24px}
+label {display:flex;align-items:center;justify-content:space-between;font-weight:600;gap:9px}
+label[for=count],label[for=variation] {margin-top:18px}
+output {font-weight:500;font-size:.96rem}
+input {accent-color:var(--deep);margin:0}
+input[type=range] {width:100%;margin-top:10px;display:block}
+input[type=checkbox] {width:18px;height:18px}
+label:has(:disabled) {opacity:.5}
+.rim {margin-top:24px}
+#pattern {display:block;width:100%;height:auto;border:1px solid #adc1c2}
+.shuffle b {background:#e2eeed;border-radius:4px;font-size:.9rem;padding:6px 10px;margin-left:6px}
+.note {font-size:.93rem;margin-top:13px}
+#scripts {background:#e8f1ef}
+#scripts .wrap>p:not(.label) {margin-bottom:34px}
+.row {border-top:1px solid #b8cdcb;padding:30px 0;display:grid;grid-template-columns:1fr 1.7fr auto;align-items:center;gap:4%}
+.row p {font-size:1.04rem}
+.row:last-child {padding-bottom:0}
+.installation {grid-template-columns:45% 55%;align-items:start}
+ol {padding-left:1.6rem}
+li {padding-left:10px}
+li+li {margin-top:18px}
+li::marker {color:var(--accent);font-weight:bold}
+strong {color:var(--ink)}
+footer {color:var(--muted);font-size:.92rem}
+@media (max-width:950px) {
+  .wrap {width:90%}
+  .model figcaption {justify-content:center;flex-direction:column}
+  .intro {grid-template-columns:54% 46%}
+  .demo {grid-template-columns:39% 56%}
+  .row {grid-template-columns:1.4fr 2fr auto;gap:3%}
+  .row>div {gap:14px}
+}
+@media (max-width:760px) {
+  .bar {gap:12px;min-height:66px}
+  .brand {font-size:1.24rem;gap:6px}
+  .brand img {width:25px;height:28px}
+  nav {gap:15px;margin-right:0}
+  nav a,.git {font-size:.85rem}
+  .git {padding:6px 10px}
+  .intro,.demo,.installation,.row {grid-template-columns:1fr}
+  .lead {padding:54px 0 0}
+  h1 {font-size:clamp(3.55rem,13.8vw,5.75rem)}
+  .lead>p:not(.label) {margin:21px 0 25px}
+  .stage {height:clamp(280px,76vw,370px)}
+  .model {padding:28px 0 26px}
+  .model:before {inset:0 -10vw;mask-image:linear-gradient(transparent,black 30%)}
+  .model figcaption {flex-direction:row;justify-content:space-evenly}
+  .demo,.installation {gap:38px}
+  .demo .label {margin-bottom:12px}
+  .row {gap:14px}
+  .row>div {gap:24px}
+  .actions {gap:20px}
+  .primary {padding:14px 18px}
+  .mono {font-size:.8rem}
+  p,li {font-size:1.05rem}
+}
+@media (max-width:530px) {
+  nav a:first-child {display:none}
+  .model figcaption {flex-direction:column}
+  footer.bar {flex-wrap:wrap;justify-content:center;gap:7px 18px;padding-block:20px}
+}
+@media (max-width:365px) {nav {gap:10px}.git {padding:4px}.actions {flex-wrap:wrap}}
