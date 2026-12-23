@@ -22,7 +22,7 @@ All three features use these controls.
 
 ## Cell edges
 
-Choose **Straight** for a conventional Voronoi partition. With **Spline** or **Bézier**, the polygon guides a closed curve. The feature places an anchor halfway along each side and joins consecutive anchors across the intervening corner. At each anchor the incoming and outgoing handles have equal length and opposite directions along the side.
+Choose **Straight** for a conventional Voronoi partition. With **Spline** or **Bézier**, the polygon guides a closed curve. The feature joins side midpoints across the corners of the polygon. **Smooth short sides** can skip a midpoint where it would create a sharp point. At each anchor the incoming and outgoing handles have equal length and opposite directions along the side.
 
 | Mode | Pull | What changes |
 | --- | --- | --- |
@@ -33,9 +33,19 @@ For a 20 mm straight side, 60% Bézier pull puts the handles 6 mm either side of
 
 In the page preview, **Show guides** overlays the guide polygons, midpoint anchors and pull handles. Reducing the cell count makes them easier to see. In Onshape, change pull in the feature dialog. The guides are temporary geometry.
 
+## Smooth short sides
+
+![Close-up of the central junction in the 30-cell example, before and after smoothing](../docs/assets/short-sides.svg)
+
+The central pair in the README includes a 0.30 mm guide side between two sides about 13 mm long. Its short handles force the direction to change very quickly, even when both spans share the same tangent.
+
+With **Smooth short sides** enabled, a single span runs between the neighbouring midpoints. This can widen a junction or separate two touching loops. Turn the option off to keep every midpoint. The comparison uses the same seed, widths and pull values in both columns.
+
+The feature checks each side against a quarter of the harmonic mean of its two neighbours’ lengths. It only bridges short sides where both turns are convex and the combined turn is less than 180°. It protects open ends and keeps at least three anchors on polygonal loops. With zero pull the original midpoint polygon stays angular.
+
 ## Choosing the output
 
-**Surface output** is off by default. In curved modes the feature makes one sketch or sheet per cell. Adjacent loops touch at their shared midpoint and leave gaps around the original vertices. Each loop has a separate sketch so those gaps do not become extra profiles. For a continuous part, use a lattice feature.
+**Surface output** is off by default. In curved modes the feature makes one sketch or sheet per cell. Adjacent loops touch where both retain the same midpoint and leave gaps around the original vertices. Each loop has a separate sketch so those gaps do not become extra profiles. For a continuous part, use a lattice feature.
 
 In straight mode, sketch output reconstructs straight lines and circular arcs. Turn on surface output for holes, splines and ellipses, or when the reconstructed profile count differs. It keeps the original trimmed outline as a sheet divided into faces.
 

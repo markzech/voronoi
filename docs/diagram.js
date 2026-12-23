@@ -48,28 +48,45 @@ function clip(poly, x, y, a, b, half) {
 const dist = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
 const point = ([x,y]) => x.toFixed(4)+','+(60-y).toFixed(4);
 
-// Mirror the CAD midpoint tangents. The clamped Hermite spline is shown
-// with equivalent SVG cubic controls, one third of each end derivative.
-function midpointPath(poly,style,pull,frame,guides) {
-  const n=poly.length;
-  const mid=poly.map(([x,y],i)=>[(x+poly[(i+1)%n][0])/2,(y+poly[(i+1)%n][1])/2]);
-  const handles=poly.map((a,i)=>{
-    const b=poly[(i+1)%n], len=dist(a,b);
-    let reach=len/2;
+// The rectangular preview clips convex CCW cells. Keep the original pairs
+// of endpoints for handle directions when a tiny bevel is bridged.
+function guideSides(poly,frame,smoothShort) {
+  const atFrame=([x,y])=>frame<0 &&
+    (x<=frame+1e-5 || y<=frame+1e-5 || x>=100-frame-1e-5 || y>=60-frame-1e-5);
+  const sides=poly.map((a,i)=>{
+    const b=poly[(i+1)%poly.length], len=dist(a,b);
+    return {mid:[(a[0]+b[0])/2,(a[1]+b[1])/2], end:b, extend:atFrame(b),
+            half:len/2,dir:[(b[0]-a[0])/len,(b[1]-a[1])/len]};
+  });
+  const n=sides.length;
+  if(!smoothShort || n<=3) return sides;
+  const turn=(a,b)=>a.dir[0]*b.dir[1]-a.dir[1]*b.dir[0];
+  const kept=sides.filter((s,i)=>{
+    const p=sides[(i+n-1)%n], q=sides[(i+1)%n];
+    const limit=.5*p.half*q.half/(p.half+q.half);
+    return s.half>=limit || p.extend || s.extend ||
+      turn(p,s)<=1e-6 || turn(s,q)<=1e-6 || turn(p,q)<=1e-6;
+  });
+  return kept.length>=3 ? kept : sides;
+}
+
+// The clamped Hermite spline is shown with equivalent SVG cubic controls.
+function midpointPath(poly,style,pull,frame,guides,smoothShort) {
+  const sides=guideSides(poly,frame,smoothShort && pull>0);
+  const n=sides.length, mid=sides.map(s=>s.mid);
+  const handles=sides.map((s,i)=>{
+    let reach=s.half;
     if(style==='spline') {
       const l=dist(mid[i],mid[(i+n-1)%n]), r=dist(mid[i],mid[(i+1)%n]);
       reach=Math.min(reach,l*r/(l+r));
     }
-    const t=reach*pull/(100*len);
-    return [(b[0]-a[0])*t,(b[1]-a[1])*t];
+    return s.dir.map(v=>v*reach*pull/100);
   });
   const control=(i,sign)=>mid[i].map((x,k)=>x+sign*handles[i][k]);
-  const atFrame=([x,y])=>frame<0 &&
-    (x<=frame+1e-5 || y<=frame+1e-5 || x>=100-frame-1e-5 || y>=60-frame-1e-5);
   let d='M'+point(mid[0]), overlay='';
   for(let i=0;i<n;i++) {
     const j=(i+1)%n;
-    if(atFrame(poly[j])) d+='L'+point(poly[j])+' '+point(mid[j]);
+    if(sides[i].extend) d+='L'+point(sides[i].end)+' '+point(mid[j]);
     else if(!pull) d+='L'+point(mid[j]);
     else d+='C'+point(control(i,1))+' '+point(control(j,-1))+' '+point(mid[j]);
   }
@@ -85,7 +102,7 @@ function midpointPath(poly,style,pull,frame,guides) {
   return {d:d+'Z',overlay};
 }
 
-export function diagram({count,variation,seed,width,border,style='straight',pull,guides}) {
+export function diagram({count,variation,seed,width,border,style='straight',pull,guides,smoothShort=true}) {
   const sites=sample(count,variation,seed);
   const curved=style!=='straight';
   const frame=curved && width && !border ? -width/2-.5*Math.sqrt(6000/count) : width ? border : 0;
@@ -101,7 +118,7 @@ export function diagram({count,variation,seed,width,border,style='straight',pull
     if(poly.length<3) {collapsed++;continue;}
     const paint=width?'fill="#f3f8f6"':'fill="none" stroke="#10424c" stroke-width=".28"';
     if(curved) {
-      const path=midpointPath(poly,style,pull,frame,guides);
+      const path=midpointPath(poly,style,pull,frame,guides,smoothShort);
       markup+='<path d="'+path.d+'" '+paint+'/>';
       overlay+=path.overlay;
     } else {

@@ -20,7 +20,7 @@ Three standalone FeatureScripts turn a sketch or surface into a repeatable patte
 
 ![Straight, spline and Bézier openings from the same 30 sites](docs/assets/curves.svg)
 
-With **Spline** or **Bézier**, the Voronoi polygons guide a new set of closed loops. Every side midpoint is an anchor. The handles run along that side, and the curve rounds the corner on the way to the next midpoint. **Pull** controls how closely the loop follows its guide. Only straight cells have corner radius settings.
+With **Spline** or **Bézier**, the Voronoi polygons guide a new set of closed loops. Handles follow the guide sides at their midpoints. **Smooth short sides** is on by default and lets a single curve span a tiny side to avoid a sharp point. [Compare the same junction with smoothing off and on](guides/cells.md#smooth-short-sides). **Pull** controls how closely the loop follows its guide. Only straight cells have corner radius settings.
 
 The examples use seed 42, 30 cells and 2 mm ribs. The middle panel uses 72% spline pull and the right panel uses 85% Bézier pull. Turn on **Show guides** in the project page preview to see the anchors and handles. [How pull works](guides/cells.md#cell-edges).
 

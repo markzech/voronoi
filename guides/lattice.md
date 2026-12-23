@@ -19,7 +19,7 @@ Use a 100 × 60 mm rectangle and seed 42. Keep the original sketch hidden after 
 
 ## Midpoint curves
 
-Choose [Spline or Bézier](cells.md#cell-edges) to use the sides of each inset opening as a guide. Each loop runs through the side midpoints with tangents along the sides. **Spline pull** or **Bézier pull** replaces all radius controls. Try 80% spline pull or 60% Bézier pull, then increase pull for fuller openings.
+Choose [Spline or Bézier](cells.md#cell-edges) to use the sides of each inset opening as a guide. Tangents follow the guide sides. [Smooth short sides](cells.md#smooth-short-sides) bridges tiny sides by default. Switch it off for exact midpoint placement on every side. **Spline pull** or **Bézier pull** replaces all radius controls. Try 80% spline pull or 60% Bézier pull, then increase pull for fuller openings.
 
 Rib and border settings size the polygon before smoothing. The material widens near junctions and can also widen between neighbouring midpoints. With a zero border the feature extends the openings past the perimeter and clips them back to the panel. This leaves the rib ends open.
 

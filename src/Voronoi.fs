@@ -28,16 +28,51 @@ function vorCurved(def is map) returns boolean
     return def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER;
 }
 
-// Each side supplies ONE anchor and a pair of opposed, collinear handles.
-// The span from anchor i to i+1 replaces the corner between those sides.
-// All points and tangent vectors here are in plane coordinates, in mm.
-function vorMidLoop(sk is Sketch, label is string, sides is array, def is map)
+// A tiny bevel between longer sides leaves almost no room for its two
+// handles. Bridge it with a single span bounded by the neighbouring
+// tangents. Use the original loop for every decision, including the seam.
+function vorTurn2(a is Vector, b is Vector) returns number
 {
+    return a[0] * b[1] - a[1] * b[0];
+}
+
+function vorSmoothSides(sides is array) returns array
+{
+    const n = size(sides);
+    if (n <= 3)
+        return sides;
+    var area = 0;
+    for (var i = 0; i < n; i += 1)
+        area += vorTurn2(sides[i].mid - sides[0].mid, sides[(i + 1) % n].mid - sides[0].mid);
+    const sense = area < 0 ? -1 : 1;
+    var kept = [];
+    for (var i = 0; i < n; i += 1)
+    {
+        const prev = sides[(i + n - 1) % n];
+        const here = sides[i];
+        const nextSide = sides[(i + 1) % n];
+        // One quarter of the harmonic mean of the neighbouring lengths.
+        const limit = 0.5 * prev.half * nextSide.half / (prev.half + nextSide.half);
+        if (here.half < limit && prev.extend != true && here.extend != true &&
+            sense * vorTurn2(prev.dir, here.dir) > 1e-6 &&
+            sense * vorTurn2(here.dir, nextSide.dir) > 1e-6 &&
+            sense * vorTurn2(prev.dir, nextSide.dir) > 1e-6)
+            continue;
+        kept = append(kept, here);
+    }
+    return size(kept) >= 3 ? kept : sides;
+}
+
+// Opposed handles at each retained anchor share the same tangent and
+// magnitude on both spans. The closing span uses the same cyclic rule.
+function vorMidLoop(sk is Sketch, label is string, guide is array, def is map)
+{
+    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
+    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
+    const sides = pull > 0 && def.smoothShort != false ? vorSmoothSides(guide) : guide;
     const n = size(sides);
     if (n < 2)
         throw regenError("The opening has too few sides to form a curve.", ["edgeStyle"]);
-    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
-    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
     var handles = [];
     for (var i = 0; i < n; i += 1)
     {
@@ -315,6 +350,12 @@ export const voronoiCells = defineFeature(function(context is Context, id is Id,
         {
             annotation { "Name" : "Bézier pull (%)", "Description" : "Move both handles from the midpoint towards the ends of its side. At 100% they reach the vertices." }
             isReal(definition.bezierPull, VOR_BEZIER_PULL);
+        }
+        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
+        {
+            annotation { "Name" : "Smooth short sides", "Default" : true,
+                         "Description" : "Join across very short sides to avoid pointed corners. Turn off to pass through every midpoint." }
+            definition.smoothShort is boolean;
         }
 
         annotation { "Name" : "Surface output", "Default" : false, "Description" : "Keep the split sheet for straight cells or a separate sheet per midpoint loop." }

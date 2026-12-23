@@ -39,16 +39,51 @@ function vorCurved(def is map) returns boolean
     return def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER;
 }
 
-// Each side supplies ONE anchor and a pair of opposed, collinear handles.
-// The span from anchor i to i+1 replaces the corner between those sides.
-// All points and tangent vectors here are in plane coordinates, in mm.
-function vorMidLoop(sk is Sketch, label is string, sides is array, def is map)
+// A tiny bevel between longer sides leaves almost no room for its two
+// handles. Bridge it with a single span bounded by the neighbouring
+// tangents. Use the original loop for every decision, including the seam.
+function vorTurn2(a is Vector, b is Vector) returns number
 {
+    return a[0] * b[1] - a[1] * b[0];
+}
+
+function vorSmoothSides(sides is array) returns array
+{
+    const n = size(sides);
+    if (n <= 3)
+        return sides;
+    var area = 0;
+    for (var i = 0; i < n; i += 1)
+        area += vorTurn2(sides[i].mid - sides[0].mid, sides[(i + 1) % n].mid - sides[0].mid);
+    const sense = area < 0 ? -1 : 1;
+    var kept = [];
+    for (var i = 0; i < n; i += 1)
+    {
+        const prev = sides[(i + n - 1) % n];
+        const here = sides[i];
+        const nextSide = sides[(i + 1) % n];
+        // One quarter of the harmonic mean of the neighbouring lengths.
+        const limit = 0.5 * prev.half * nextSide.half / (prev.half + nextSide.half);
+        if (here.half < limit && prev.extend != true && here.extend != true &&
+            sense * vorTurn2(prev.dir, here.dir) > 1e-6 &&
+            sense * vorTurn2(here.dir, nextSide.dir) > 1e-6 &&
+            sense * vorTurn2(prev.dir, nextSide.dir) > 1e-6)
+            continue;
+        kept = append(kept, here);
+    }
+    return size(kept) >= 3 ? kept : sides;
+}
+
+// Opposed handles at each retained anchor share the same tangent and
+// magnitude on both spans. The closing span uses the same cyclic rule.
+function vorMidLoop(sk is Sketch, label is string, guide is array, def is map)
+{
+    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
+    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
+    const sides = pull > 0 && def.smoothShort != false ? vorSmoothSides(guide) : guide;
     const n = size(sides);
     if (n < 2)
         throw regenError("The opening has too few sides to form a curve.", ["edgeStyle"]);
-    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
-    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
     var handles = [];
     for (var i = 0; i < n; i += 1)
     {
@@ -1010,6 +1045,7 @@ function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane
     var pts = [];
     for (var sample in samples)
         pts = append(pts, worldToPlane(pl, sample.origin));
+    const axisY = cross(pl.normal, pl.x);
     var startIndex = 0;
     while (startIndex < 24)
     {
@@ -1022,8 +1058,14 @@ function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane
             const d = pts[startIndex + step];
             const w = 27 * pts[startIndex + step / 3] - 8 * a - d;
             const z = 27 * pts[startIndex + 2 * step / 3] - a - 8 * d;
-            const b = (2 * w - z) / 18;
-            const c = (2 * z - w) / 18;
+            // The point fit estimates handle lengths. Lock their directions
+            // to the actual edge tangents, also at internal refit joins.
+            const first = samples[startIndex].direction;
+            const last = samples[startIndex + step].direction;
+            const u0 = normalize(vector(dot(first, pl.x), dot(first, axisY)));
+            const u1 = normalize(vector(dot(last, pl.x), dot(last, axisY)));
+            const b = a + u0 * norm((2 * w - z) / 18 - a);
+            const c = d - u1 * norm(d - (2 * z - w) / 18);
             var fits = true;
             for (var k = 1; k < step; k += 1)
             {
@@ -1104,6 +1146,12 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
         {
             annotation { "Name" : "Bézier pull (%)", "Description" : "Move both handles from the midpoint towards the ends of its side. At 100% they reach the vertices." }
             isReal(definition.bezierPull, VOR_BEZIER_PULL);
+        }
+        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
+        {
+            annotation { "Name" : "Smooth short sides", "Default" : true,
+                         "Description" : "Join across very short sides to avoid pointed corners. Turn off to pass through every midpoint." }
+            definition.smoothShort is boolean;
         }
 
 

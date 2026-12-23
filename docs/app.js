@@ -36,12 +36,12 @@ function draw() {
     el('pull').value=pulls[style];
     el('pullValue').textContent=pulls[style]+'%';
   }
-  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border,style,pull:pulls[style],guides});
+  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border,style,pull:pulls[style],guides,smoothShort:el('smoothShort').checked});
   el('pattern').innerHTML = markup;
   el('pattern').setAttribute('aria-label', style+' edges, '+count+' sites at '+variation+'% variation, '+(lattice?'2 mm ribs':'cell outlines'));
   el('note').textContent = collapsed ? 'Some openings close at 2 mm. Try fewer cells or another seed.' :
-    guides ? 'Dashed polygons show the guides. Dark dots mark side midpoints. Orange lines show the pull handles.' :
-    curved ? (lattice ? 'The openings follow the inset side midpoints. Ribs widen near junctions.' : 'Adjacent loops touch at their shared side midpoint.') :
+    guides ? 'Dashed polygons show the guides. Dark dots mark active midpoints. Orange lines show the pull handles.' :
+    curved ? (lattice ? 'The openings follow the inset side midpoints. Ribs widen near junctions.' : 'Neighbouring loops touch where both use the same midpoint.') :
     (lattice ? 'Illustration with 2 mm ribs. Fit corner radii in Onshape.' : 'The dots mark the seed points. Each cell surrounds its nearest point.');
 }
 el('controls').oninput = event => {
