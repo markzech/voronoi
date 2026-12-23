@@ -15,9 +15,11 @@ Both straight-edge illustrations use seed 42, 50% variation, 2 mm ribs, a matchi
 
 ## Midpoint curves
 
-Use [Spline or Bézier](cells.md#cell-edges) to shape each inset opening before mapping it onto the part. **Pull** replaces the corner radius controls. [Smooth short sides](cells.md#smooth-short-sides) bridges tiny sides in the flat guide before wrapping. On a cylinder the feature builds the complete cell in the unwrapped layout before wrapping it. The periodic seam does not create an extra midpoint or border. Folded panels share the developed profiles across joins.
+Try the sleeve with [Bézier pull](cells.md#cell-edges) at **85%** and [Rib taper](lattice.md#rib-taper) at **50%**. With 2 mm nominal ribs this targets 1 mm at midspan and keeps a 2 mm default border. Taper changes the width along the surface. The solid thickness is a separate setting.
 
-Try the sleeve with **Bézier pull 75%** or **Spline pull 80%**. The rib width sets the guide separation and material widens towards junctions. For a full frustum the guide includes the trimmed ends of the sector. Freeform mode uses the sides of each local tangent-plane polygon. Inspect finished widths and any tight concave trims on the final part.
+The feature shapes each opening in the flat layout before wrapping it. [Smooth short sides](cells.md#smooth-short-sides) bridges tiny sides in that layout. The cylinder seam adds no midpoint or border. Folded panels share the developed profiles across joins.
+
+For a full frustum the guide includes the trimmed ends of the sector. Freeform mode sets the target width in each local tangent plane. Inspect finished widths and any tight concave trims on the final part.
 
 ## Choosing the faces
 

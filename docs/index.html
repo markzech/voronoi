@@ -39,7 +39,7 @@
       <div>
         <p class="label">Planar preview</p>
         <h2>Try a pattern</h2>
-        <p>Select Spline or Bézier, then show the guides and adjust pull. Keep the seed to compare shapes.</p>
+        <p>Adjust Bézier pull to shape the openings. Increase rib taper to draw the ribs thinner between junctions.</p>
         <form id="controls">
           <div class="toggle" role="group" aria-label="Pattern type">
             <button type="button" id="cells" aria-pressed="false">Cells</button>
@@ -50,12 +50,16 @@
           <label for="variation">Cell size variation <output for="variation" id="pct">50%</output></label>
           <input type="range" id="variation" min="0" max="100" value="50">
           <label for="edgeStyle">Cell edges
-            <select id="edgeStyle"><option value="straight">Straight</option><option value="spline">Spline</option><option value="bezier">Bézier</option></select>
+            <select id="edgeStyle"><option value="straight">Straight</option><option value="bezier" selected>Bézier</option></select>
           </label>
           <div id="curveControls" hidden>
             <div class="adjust">
-              <label for="pull"><span id="pullLabel">Pull</span> <output id="pullValue" for="pull">80%</output></label>
-              <input type="range" id="pull" min="0" max="100" value="80">
+              <label for="pull">Bézier pull <output id="pullValue" for="pull">60%</output></label>
+              <input type="range" id="pull" min="0" max="100" value="60">
+            </div>
+            <div class="adjust" id="taperControls">
+              <label for="taper">Rib taper <output id="taperValue" for="taper">50%</output></label>
+              <input type="range" id="taper" min="0" max="90" value="50">
             </div>
             <label for="smoothShort" class="adjust"><input type="checkbox" id="smoothShort" checked> Smooth short sides</label>
             <label for="guides" class="adjust"><input type="checkbox" id="guides"> Show guides</label>
@@ -74,8 +78,8 @@
       <p class="label">Source files</p>
       <h2>Choose a feature</h2>
       <p>Each script works independently. Open the source on GitHub and copy the full file.</p>
-      <div class="row"><h3>Voronoi cells</h3><p>Divide a sketch region into profiles or a split surface. Use surface output for holes and splines.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/cells.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi.fs">Source .fs</a></div></div>
-      <div class="row"><h3>Voronoi lattice</h3><p>Set the rib width and shape each opening with midpoint curves. Set the border to 0 mm for an open panel.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/lattice.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi-Lattice.fs">Source .fs</a></div></div>
+      <div class="row"><h3>Voronoi cells</h3><p>Divide a sketch region into profiles or a split surface. Use surface output for holes and curved trims.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/cells.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi.fs">Source .fs</a></div></div>
+      <div class="row"><h3>Voronoi lattice</h3><p>Taper the ribs between junctions and shape each opening with Bézier curves. Set the border to 0 mm for an open panel.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/lattice.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi-Lattice.fs">Source .fs</a></div></div>
       <div class="row"><h3>Surface Voronoi</h3><p>Carry cells across folds, cylinders, prisms and conical walls. Freeform mode is experimental.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/surfaces.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Surface-Voronoi.fs">Source .fs</a></div></div>
     </div></section>
 

@@ -24,17 +24,15 @@ export enum VorEdgeStyle
 {
     annotation { "Name" : "Straight" }
     STRAIGHT,
-    annotation { "Name" : "Spline" }
-    SPLINE,
     annotation { "Name" : "Bézier" }
     BEZIER
 }
-const VOR_SPLINE_PULL = { (unitless) : [0, 80, 100] } as RealBoundSpec;
+const VOR_RIB_TAPER = { (unitless) : [0, 50, 90] } as RealBoundSpec;
 const VOR_BEZIER_PULL = { (unitless) : [0, 60, 100] } as RealBoundSpec;
 
 function vorCurved(def is map) returns boolean
 {
-    return def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER;
+    return def.edgeStyle == VorEdgeStyle.BEZIER;
 }
 
 // A tiny bevel between longer sides leaves almost no room for its two
@@ -72,12 +70,32 @@ function vorSmoothSides(sides is array) returns array
     return size(kept) >= 3 ? kept : sides;
 }
 
+// The guide already has the requested midspan width. Preserve both
+// tangents and draw the corner farther inside the opening, leaving more
+// material at the junction. At zero taper use the original single cubic.
+function vorRibSpan(sk is Sketch, label is string, a is Vector, b is Vector,
+                    h is Vector, k is Vector, relief is ValueWithUnits)
+{
+    const bow = 0.375 * norm(h - k);
+    if (relief <= 0 * millimeter || bow < 1e-5 * millimeter)
+    {
+        skBezier(sk, label, { "points" : [a, a + h, b - k, b] });
+        return;
+    }
+    // A reduced pull at the corner gives two matching cubic halves.
+    // Cap the retreat to keep the controls ordered even on short sides.
+    const q = 1 - min(0.25, relief / bow);
+    const center = (a + b) / 2 + 0.375 * q * (h - k);
+    const tangent = (b - a) / 4 - q * (h + k) / 8;
+    skBezier(sk, label ~ "a", { "points" : [a, a + h / 2, center - tangent, center] });
+    skBezier(sk, label ~ "b", { "points" : [center, center + tangent, b - k / 2, b] });
+}
+
 // Opposed handles at each retained anchor share the same tangent and
 // magnitude on both spans. The closing span uses the same cyclic rule.
 function vorMidLoop(sk is Sketch, label is string, guide is array, def is map)
 {
-    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
-    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
+    const pull = def.bezierPull / 100;
     const sides = pull > 0 && def.smoothShort != false ? vorSmoothSides(guide) : guide;
     const n = size(sides);
     if (n < 2)
@@ -86,18 +104,7 @@ function vorMidLoop(sk is Sketch, label is string, guide is array, def is map)
     for (var i = 0; i < n; i += 1)
     {
         const side = sides[i];
-        var reach = side.half;
-        if (spline)
-        {
-            // Use one tangent magnitude for both spans at this anchor.
-            // Half the harmonic mean of chord lengths damps long/short transitions.
-            const left = norm(side.mid - sides[(i + n - 1) % n].mid);
-            const right = norm(side.mid - sides[(i + 1) % n].mid);
-            if (min(left, right) < 1e-6)
-                throw regenError("Two side midpoints coincide. Change the seed or cell count.", ["seed", "count"]);
-            reach = min(reach, left * right / (left + right));
-        }
-        handles = append(handles, side.dir * (pull * reach));
+        handles = append(handles, side.dir * (pull * side.half));
     }
     for (var i = 0; i < n; i += 1)
     {
@@ -121,11 +128,7 @@ function vorMidLoop(sk is Sketch, label is string, guide is array, def is map)
             const k = handles[j] * millimeter;
             if (n == 2 && pull == 0)
                 throw regenError("A two-sided opening needs positive pull.", ["edgeStyle"]);
-            if (spline)
-                skFitSpline(sk, name, { "points" : [a, b], "parameters" : [0, 1],
-                            "startDerivative" : 3 * h, "endDerivative" : 3 * k });
-            else
-                skBezier(sk, name, { "points" : [a, a + h, b - k, b] });
+            vorRibSpan(sk, name, a, b, h, k, def.relief);
         }
     }
 }
@@ -2874,26 +2877,23 @@ export const surfaceVoronoi = defineFeature(function(context is Context, id is I
 
         annotation { "Name" : "Cell edges", "Default" : VorEdgeStyle.STRAIGHT }
         definition.edgeStyle is VorEdgeStyle;
-        if (definition.edgeStyle == VorEdgeStyle.SPLINE)
+        if (definition.edgeStyle == VorEdgeStyle.BEZIER)
         {
-            annotation { "Name" : "Spline pull (%)", "Description" : "Pull along each side at its midpoint. Neighbouring spans balance the tangent length. Zero connects midpoints directly." }
-            isReal(definition.splinePull, VOR_SPLINE_PULL);
-        }
-        else if (definition.edgeStyle == VorEdgeStyle.BEZIER)
-        {
-            annotation { "Name" : "Bézier pull (%)", "Description" : "Move both handles from the midpoint towards the ends of its side. At 100% they reach the vertices." }
+            annotation { "Name" : "Bézier pull (%)", "Description" : "Controls how far the handles reach along each side. Higher values make fuller openings." }
             isReal(definition.bezierPull, VOR_BEZIER_PULL);
-        }
-        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
-        {
             annotation { "Name" : "Smooth short sides", "Default" : true,
                          "Description" : "Join across very short sides to avoid pointed corners. Turn off to pass through every midpoint." }
             definition.smoothShort is boolean;
         }
 
 
-        annotation { "Name" : "Rib width", "Description" : "Full width between openings. The border follows this width by default." }
+        annotation { "Name" : "Rib width", "Description" : "Nominal rib width before taper. The default border keeps this width." }
         isLength(definition.width, LATTICE_WIDTH);
+        if (definition.edgeStyle == VorEdgeStyle.BEZIER)
+        {
+            annotation { "Name" : "Rib taper (%)", "Description" : "Reduce the guide width at midspan and flare the ribs into the junctions. 50% targets half the nominal width. Zero keeps the original Bézier profile." }
+            isReal(definition.ribTaper, VOR_RIB_TAPER);
+        }
 
         annotation { "Name" : "Custom border width", "Default" : false,
                      "Description" : "Off matches the rib width. Enable to set an independent width." }
@@ -2943,6 +2943,13 @@ export const surfaceVoronoi = defineFeature(function(context is Context, id is I
             throw regenError("Select faces on one body. Join separate sheets first.", ["region"]);
         const originalArea = evArea(context,{ "entities" : selected });
         definition.rim = definition.customBorder == true ? definition.borderWidth : definition.width;
+        // Save the border first. Only the internal half-width is tapered.
+        definition.relief = 0 * millimeter;
+        if (vorCurved(definition) && definition.ribTaper > 0)
+        {
+            definition.relief = definition.width * (definition.ribTaper / 200);
+            definition.width -= 2 * definition.relief;
+        }
         if (definition.count == 1 && definition.rim == 0 * meter)
             throw regenError("An open lattice needs at least two cells.", ["count"]);
         definition.autoScale = -1;

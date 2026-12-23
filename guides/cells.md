@@ -22,32 +22,27 @@ All three features use these controls.
 
 ## Cell edges
 
-Choose **Straight** for a conventional Voronoi partition. With **Spline** or **Bézier**, the polygon guides a closed curve. The feature joins side midpoints across the corners of the polygon. **Smooth short sides** can skip a midpoint where it would create a sharp point. At each anchor the incoming and outgoing handles have equal length and opposite directions along the side.
+Choose **Straight** for a conventional Voronoi partition. **Bézier** joins side midpoints with cubic curves. At each retained midpoint the two handles have equal lengths and point in opposite directions along the side. The last curve meets the first with the same tangent.
 
-| Mode | Pull | What changes |
-| --- | --- | --- |
-| Spline | 0–100%, default 80% | Scales the tangent at each midpoint. A short neighbouring span limits the pull for smoother transitions. |
-| Bézier | 0–100%, default 60% | Moves each control point from the midpoint towards the corresponding vertex. At 100% the two controls of a span meet at the corner. |
+**Bézier pull** ranges from 0 to 100% and defaults to 60%. On a 20 mm straight side, 60% pull extends each handle 6 mm from the midpoint. At 100% each reaches its corner. Zero gives straight chords between midpoints. A two-sided opening requires positive pull.
 
-For a 20 mm straight side, 60% Bézier pull puts the handles 6 mm either side of its midpoint. For splines, the maximum handle length is half the harmonic mean of the adjacent midpoint distances, capped at half the side length. On both modes, set pull to zero for straight chords between midpoints. A two-sided opening requires positive pull.
-
-In the page preview, **Show guides** overlays the guide polygons, midpoint anchors and pull handles. Reducing the cell count makes them easier to see. In Onshape, change pull in the feature dialog. The guides are temporary geometry.
+In the preview, choose **Cells** and enable **Show guides** to see polygons, anchors and handles. The cells feature draws outlines. To control the width of material between cells, use [Rib taper](lattice.md#rib-taper) in either lattice feature.
 
 ## Smooth short sides
 
 ![Close-up of the central junction in the 30-cell example, before and after smoothing](../docs/assets/short-sides.svg)
 
-The central pair in the README includes a 0.30 mm guide side between two sides about 13 mm long. Its short handles force the direction to change very quickly, even when both spans share the same tangent.
+The 30-cell example at 0% taper includes a 0.30 mm guide side between two sides about 13 mm long. Its short handles force the direction to change very quickly, even when both spans share the same tangent.
 
-With **Smooth short sides** enabled, a single span runs between the neighbouring midpoints. This can widen a junction or separate two touching loops. Turn the option off to keep every midpoint. The comparison uses the same seed, widths and pull values in both columns.
+With **Smooth short sides** enabled, a single span runs between the neighbouring midpoints. This can widen a junction or separate two touching loops. Turn the option off to keep every midpoint. Both close-ups use 85% pull and 0% taper.
 
 The feature checks each side against a quarter of the harmonic mean of its two neighbours’ lengths. It only bridges short sides where both turns are convex and the combined turn is less than 180°. It protects open ends and keeps at least three anchors on polygonal loops. With zero pull the original midpoint polygon stays angular.
 
 ## Choosing the output
 
-**Surface output** is off by default. In curved modes the feature makes one sketch or sheet per cell. Adjacent loops touch where both retain the same midpoint and leave gaps around the original vertices. Each loop has a separate sketch so those gaps do not become extra profiles. For a continuous part, use a lattice feature.
+**Surface output** is off by default. In Bézier mode the feature makes one sketch or sheet per cell. Adjacent loops touch where both retain the same midpoint and leave gaps around the original vertices. Each loop has a separate sketch so those gaps do not become extra profiles. For a continuous part, use a lattice feature.
 
-In straight mode, sketch output reconstructs straight lines and circular arcs. Turn on surface output for holes, splines and ellipses, or when the reconstructed profile count differs. It keeps the original trimmed outline as a sheet divided into faces.
+In straight mode, sketch output reconstructs straight lines and circular arcs. Turn on surface output for holes or complex curved boundaries, or when the reconstructed profile count differs. It keeps the original trimmed outline as a sheet divided into faces.
 
 On a curved trim the anchor follows half the edge length and the handles follow its tangent. A closed edge with no corners uses four equally spaced anchors. Inspect tight curved trims and concave shapes for crossings.
 

@@ -18,13 +18,15 @@ Three standalone FeatureScripts turn a sketch or surface into a repeatable patte
 
 ## Shape the cells
 
-![Straight, spline and Bézier openings from the same 30 sites](docs/assets/curves.svg)
+![Straight ribs, Bézier ribs without taper and Bézier ribs at 65% taper](docs/assets/curves.svg)
 
-With **Spline** or **Bézier**, the Voronoi polygons guide a new set of closed loops. Handles follow the guide sides at their midpoints. **Smooth short sides** is on by default and lets a single curve span a tiny side to avoid a sharp point. [Compare the same junction with smoothing off and on](guides/cells.md#smooth-short-sides). **Pull** controls how closely the loop follows its guide. Only straight cells have corner radius settings.
+For thin spans that flare into the junctions, choose **Bézier** in either lattice feature. Start with **85% pull** and **50% rib taper**. Pull shapes the openings. Taper narrows the ribs between them while keeping the border setting unchanged. A 2 mm rib at 50% taper targets 1 mm at the centre. [See the measured profile](guides/lattice.md#rib-taper).
 
-The examples use seed 42, 30 cells and 2 mm ribs. The middle panel uses 72% spline pull and the right panel uses 85% Bézier pull. Turn on **Show guides** in the project page preview to see the anchors and handles. [How pull works](guides/cells.md#cell-edges).
+The panels above use the same 30 sites, seed 42, 50% variation, 2 mm ribs and a 2 mm border. Both Bézier panels use 85% pull. The right panel increases taper to 65%.
 
-Updating from the earlier curved version changes the geometry. Replace each Feature Studio’s contents, commit and check any downstream face or edge selections.
+All three scripts offer **Straight** and **Bézier**. [Smooth short sides](guides/cells.md#smooth-short-sides) bridges tiny sides by default. In the interactive preview, enable **Show guides** to see how [the handles follow the sides](guides/cells.md#cell-edges).
+
+**Updating an existing model?** Replace the code in its Feature Studio and commit. Reselect the edge mode if the old choice is unavailable. Use **0% taper** for the previous Bézier profile and check downstream selections.
 
 ## Try a frameless panel
 

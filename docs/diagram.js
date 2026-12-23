@@ -70,30 +70,39 @@ function guideSides(poly,frame,smoothShort) {
   return kept.length>=3 ? kept : sides;
 }
 
-// The clamped Hermite spline is shown with equivalent SVG cubic controls.
-function midpointPath(poly,style,pull,frame,guides,smoothShort) {
+// The taper narrows the guide first. Move the middle of the corner
+// towards the chord while keeping the derivatives equal at every join.
+function ribSpan(a,b,h,k,relief) {
+  const bow=.375*dist(h,k);
+  if(!relief || bow<1e-5) return [[a,a.map((v,i)=>v+h[i]),b.map((v,i)=>v-k[i]),b]];
+  const q=1-Math.min(.25,relief/bow);
+  const mid=a.map((v,i)=>(v+b[i])/2+.375*q*(h[i]-k[i]));
+  const t=a.map((v,i)=>(b[i]-v)/4-q*(h[i]+k[i])/8);
+  return [[a,a.map((v,i)=>v+h[i]/2),mid.map((v,i)=>v-t[i]),mid],
+          [mid,mid.map((v,i)=>v+t[i]),b.map((v,i)=>v-k[i]/2),b]];
+}
+
+function midpointPath(poly,pull,frame,guides,smoothShort,relief) {
   const sides=guideSides(poly,frame,smoothShort && pull>0);
   const n=sides.length, mid=sides.map(s=>s.mid);
-  const handles=sides.map((s,i)=>{
-    let reach=s.half;
-    if(style==='spline') {
-      const l=dist(mid[i],mid[(i+n-1)%n]), r=dist(mid[i],mid[(i+1)%n]);
-      reach=Math.min(reach,l*r/(l+r));
-    }
-    return s.dir.map(v=>v*reach*pull/100);
-  });
-  const control=(i,sign)=>mid[i].map((x,k)=>x+sign*handles[i][k]);
+  const handles=sides.map(s=>s.dir.map(v=>v*s.half*pull/100));
+  const controls=mid.map(p=>[p,p]);
   let d='M'+point(mid[0]), overlay='';
   for(let i=0;i<n;i++) {
     const j=(i+1)%n;
     if(sides[i].extend) d+='L'+point(sides[i].end)+' '+point(mid[j]);
     else if(!pull) d+='L'+point(mid[j]);
-    else d+='C'+point(control(i,1))+' '+point(control(j,-1))+' '+point(mid[j]);
+    else {
+      const curves=ribSpan(mid[i],mid[j],handles[i],handles[j],relief);
+      for(const span of curves) d+='C'+span.slice(1).map(point).join(' ');
+      controls[i][1]=curves[0][1];
+      controls[j][0]=curves.at(-1)[2];
+    }
   }
   if(guides) {
     overlay='<polygon points="'+poly.map(point).join(' ')+'" fill="none" stroke="#799ca2" stroke-width=".2" stroke-dasharray=".65 .4"/>';
     for(let i=0;i<n;i++) {
-      const a=control(i,-1), b=control(i,1);
+      const [a,b]=controls[i];
       overlay+='<path d="M'+point(a)+'L'+point(b)+'" stroke="#e27636" stroke-width=".2"/>';
       for(const [x,y] of [a,b]) overlay+='<circle cx="'+x+'" cy="'+(60-y)+'" r=".27" fill="#e27636"/>';
       overlay+='<circle cx="'+mid[i][0]+'" cy="'+(60-mid[i][1])+'" r=".46" fill="#10424c" stroke="white" stroke-width=".16"/>';
@@ -102,23 +111,25 @@ function midpointPath(poly,style,pull,frame,guides,smoothShort) {
   return {d:d+'Z',overlay};
 }
 
-export function diagram({count,variation,seed,width,border,style='straight',pull,guides,smoothShort=true}) {
+export function diagram({count,variation,seed,width,border,style='straight',pull=60,guides,smoothShort=true,taper=50}) {
   const sites=sample(count,variation,seed);
-  const curved=style!=='straight';
-  const frame=curved && width && !border ? -width/2-.5*Math.sqrt(6000/count) : width ? border : 0;
+  const curved=style==='bezier';
+  const relief=curved ? width*taper/200 : 0;
+  const half=width/2-relief;
+  const frame=curved && width && !border ? -half-.5*Math.sqrt(6000/count) : width ? border : 0;
   let markup='<rect width="100" height="60" fill="'+(width?'#10424c':'#f3f8f6')+'"/>', overlay='';
   let collapsed=0;
   for(const [i,[x,y]] of sites.entries()) {
     let poly=[[frame,frame],[100-frame,frame],[100-frame,60-frame],[frame,60-frame]];
     for(const [j,[a,b]] of sites.entries()) {
-      if(i!==j) poly=clip(poly,x,y,a,b,width/2);
+      if(i!==j) poly=clip(poly,x,y,a,b,half);
       if(poly.length<3) break;
     }
     poly=poly.filter((p,k)=>dist(p,poly[(k+1)%poly.length])>1e-5);
     if(poly.length<3) {collapsed++;continue;}
     const paint=width?'fill="#f3f8f6"':'fill="none" stroke="#10424c" stroke-width=".28"';
     if(curved) {
-      const path=midpointPath(poly,style,pull,frame,guides,smoothShort);
+      const path=midpointPath(poly,pull,frame,guides,smoothShort,relief);
       markup+='<path d="'+path.d+'" '+paint+'/>';
       overlay+=path.overlay;
     } else {
