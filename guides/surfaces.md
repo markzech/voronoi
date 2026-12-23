@@ -11,13 +11,13 @@ Select connected faces on one body or a whole sheet. The feature makes a separat
 | <img src="../docs/assets/sleeve.webp" width="200" alt="Continuous cylindrical lattice"> | <img src="../docs/assets/fold.webp" width="240" alt="Lattice continuing across a right angle"> |
 | Select the curved wall of a Ø60 × 90 mm cylinder. Use 48 cells. Leave the caps out. | Select two 60 × 90 mm wings meeting at 90°. Use 32 cells. |
 
-Both illustrations use seed 42, 50% variation, 2 mm ribs, a matching border and 65% maximised radii. Start with **Create solid** off to inspect the sheet, then use **3 mm symmetric** thickness. The reference cylinder should measure Ø63 mm outside and Ø57 mm inside. The images are renders of numerical examples.
+Both straight-edge illustrations use seed 42, 50% variation, 2 mm ribs, a matching border and 65% maximised radii. Start with **Create solid** off to inspect the sheet, then use **3 mm symmetric** thickness. The reference cylinder should measure Ø63 mm outside and Ø57 mm inside. The images are renders of numerical examples.
 
-## Curved ribs
+## Midpoint curves
 
-The [Cell edges controls](cells.md#cell-edges) work in the developed layout. Folded panels share the curves across joins. Full cylinders and closed strips repeat the same bend direction and handle bias across the seam. Try the sleeve with **Bézier**, **8% Bend**, **35% Handle length** and **25% Handle bias**. Check the sheet before thickening.
+Use [Spline or Bézier](cells.md#cell-edges) to shape each inset opening before mapping it onto the part. **Pull** replaces the corner radius controls. On a cylinder the feature builds the complete cell in the unwrapped layout before wrapping it. The periodic seam does not create an extra midpoint or border. Folded panels share the developed profiles across joins.
 
-Full frustums and the freeform pilot use individual opening planes. On those surfaces each opening bows inward, so the ribs can widen between junctions. High **Wave mix** produces two inward lobes there. Check the local width and the border on the finished part. If regeneration fails, reduce Bend or use a smaller fixed radius.
+Try the sleeve with **Bézier pull 75%** or **Spline pull 80%**. The rib width sets the guide separation and material widens towards junctions. For a full frustum the guide includes the trimmed ends of the sector. Freeform mode uses the sides of each local tangent-plane polygon. Inspect finished widths and any tight concave trims on the final part.
 
 ## Choosing the faces
 
@@ -39,7 +39,7 @@ Full frustums and the freeform pilot use individual opening planes. On those sur
 
 For a first trial, use a Ø60 mm sphere, 30 cells and 24 subdivisions. A full sphere has no perimeter. Spherical caps and bands need parallel circular rims. Other smooth patches need complete rectangular surface parameter domains with matching samples on tangent joins. Arbitrary holes, sharp folds and singular patches are outside this mode.
 
-The pilot uses spherical distances or a triangulated surface approximation. It fits radii in local tangent planes. Turn on **Check refinement** at 36 subdivisions to compare with 24. A warning appears if neighbours change or a cell junction moves more than 0.10 mm. This measures the layout before rounding. Check finished rib widths, corner radii and normal thickness separately.
+The pilot uses spherical distances or a triangulated surface approximation. It draws profiles in local tangent planes. Turn on **Check refinement** at 36 subdivisions to compare with 24. A warning appears if neighbours change or a cell junction moves more than 0.10 mm. This measures the layout before rounding. Check finished rib widths, corner radii and normal thickness separately.
 
 ## Troubleshooting
 

@@ -18,13 +18,13 @@ Three standalone FeatureScripts turn a sketch or surface into a repeatable patte
 
 ## Shape the cells
 
-![The same 30 sites with straight, spline and Bézier dividers](docs/assets/curves.svg)
+![Straight, spline and Bézier openings from the same 30 sites](docs/assets/curves.svg)
 
-All three features have a **Cell edges** menu. Keep **Straight** for a conventional Voronoi pattern. Choose **Spline** for flowing or S-shaped sides and **Bézier** for controlled bows. The seed fixes the sites while you tune the curves.
+With **Spline** or **Bézier**, the Voronoi polygons guide a new set of closed loops. Every side midpoint is an anchor. The handles run along that side, and the curve rounds the corner on the way to the next midpoint. **Pull** controls how closely the loop follows its guide. Only straight cells have corner radius settings.
 
-The illustration uses 30 cells and seed 42. The two curved examples use 14% Bend. The spline uses 62% Wave mix and 95% End slope. The Bézier example uses 38% Handle length and 48% Handle bias.
+The examples use seed 42, 30 cells and 2 mm ribs. The middle panel uses 72% spline pull and the right panel uses 85% Bézier pull. Turn on **Show guides** in the project page preview to see the anchors and handles. [How pull works](guides/cells.md#cell-edges).
 
-For a gentle wave, try **Spline** with **12% Bend**, **30% Wave mix** and **90% End slope**. For a softer asymmetric bow, try **Bézier** with **10% Bend**, **35% Handle length** and **40% Handle bias**. [See the controls and limits](guides/cells.md#cell-edges).
+Updating from the earlier curved version changes the geometry. Replace each Feature Studio’s contents, commit and check any downstream face or edge selections.
 
 ## Try a frameless panel
 

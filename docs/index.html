@@ -39,7 +39,7 @@
       <div>
         <p class="label">Planar preview</p>
         <h2>Try a pattern</h2>
-        <p>Switch between straight, spline and Bézier edges. Keep the seed to compare the same layout.</p>
+        <p>Select Spline or Bézier, then show the guides and adjust pull. Keep the seed to compare shapes.</p>
         <form id="controls">
           <div class="toggle" role="group" aria-label="Pattern type">
             <button type="button" id="cells" aria-pressed="false">Cells</button>
@@ -52,25 +52,12 @@
           <label for="edgeStyle">Cell edges
             <select id="edgeStyle"><option value="straight">Straight</option><option value="spline">Spline</option><option value="bezier">Bézier</option></select>
           </label>
-          <div id="bendGroup" class="adjust" hidden>
-            <label for="bend">Bend <output for="bend" id="bendValue">10%</output></label>
-            <input type="range" id="bend" min="0" max="25" value="10">
-          </div>
-          <div id="waveMixGroup" class="adjust" hidden>
-            <label for="waveMix">Wave mix <output for="waveMix" id="waveMixValue">20%</output></label>
-            <input type="range" id="waveMix" min="0" max="100" value="20">
-          </div>
-          <div id="endSlopeGroup" class="adjust" hidden>
-            <label for="endSlope">End slope <output for="endSlope" id="endSlopeValue">100%</output></label>
-            <input type="range" id="endSlope" min="0" max="150" value="100">
-          </div>
-          <div id="handleLengthGroup" class="adjust" hidden>
-            <label for="handleLength">Handle length <output for="handleLength" id="handleLengthValue">33%</output></label>
-            <input type="range" id="handleLength" min="15" max="45" value="33">
-          </div>
-          <div id="handleBiasGroup" class="adjust" hidden>
-            <label for="handleBias">Handle bias <output for="handleBias" id="handleBiasValue">0%</output></label>
-            <input type="range" id="handleBias" min="-100" max="100" value="0">
+          <div id="curveControls" hidden>
+            <div class="adjust">
+              <label for="pull"><span id="pullLabel">Pull</span> <output id="pullValue" for="pull">80%</output></label>
+              <input type="range" id="pull" min="0" max="100" value="80">
+            </div>
+            <label for="guides" class="adjust"><input type="checkbox" id="guides"> Show guides</label>
           </div>
           <div class="rim"><label for="frame"><input id="frame" type="checkbox" checked> Include border</label><button class="under" type="button" id="reset">Reset</button></div>
         </form>
@@ -87,7 +74,7 @@
       <h2>Choose a feature</h2>
       <p>Each script works independently. Open the source on GitHub and copy the full file.</p>
       <div class="row"><h3>Voronoi cells</h3><p>Divide a sketch region into profiles or a split surface. Use surface output for holes and splines.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/cells.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi.fs">Source .fs</a></div></div>
-      <div class="row"><h3>Voronoi lattice</h3><p>Give the edges width and round the corners. Set the border to 0 mm for an open panel.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/lattice.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi-Lattice.fs">Source .fs</a></div></div>
+      <div class="row"><h3>Voronoi lattice</h3><p>Set the rib width and shape each opening with midpoint curves. Set the border to 0 mm for an open panel.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/lattice.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Voronoi-Lattice.fs">Source .fs</a></div></div>
       <div class="row"><h3>Surface Voronoi</h3><p>Carry cells across folds, cylinders, prisms and conical walls. Freeform mode is experimental.</p><div><a class="under" href="https://github.com/markzech/voronoi/blob/main/guides/surfaces.md">Guide</a><a class="source" href="https://github.com/markzech/voronoi/blob/main/src/Surface-Voronoi.fs">Source .fs</a></div></div>
     </div></section>
 

@@ -1,5 +1,5 @@
-FeatureScript 2815;
-import(path : "onshape/std/geometry.fs", version : "2815.0");
+FeatureScript 3149;
+import(path : "onshape/std/geometry.fs", version : "3149.0");
 
 // Voronoi lattice. Paste the entire file into its own Feature Studio.
 // Circular boundary cells use line and arc tangencies without trial copies.
@@ -22,7 +22,6 @@ const VOR_COUNT = { (unitless) : [1, 30, 150] } as IntegerBoundSpec;
 const VOR_VARIATION = { (unitless) : [0, 50, 100] } as IntegerBoundSpec;
 const VOR_SEED = { (unitless) : [1, 42, 1000000] } as IntegerBoundSpec;
 
-// The same controls are included here so each Feature Studio stands alone.
 export enum VorEdgeStyle
 {
     annotation { "Name" : "Straight" }
@@ -32,99 +31,134 @@ export enum VorEdgeStyle
     annotation { "Name" : "Bézier" }
     BEZIER
 }
-const VOR_BEND = { (unitless) : [0, 10, 25] } as RealBoundSpec;
-const VOR_WAVE = { (unitless) : [0, 20, 100] } as RealBoundSpec;
-const VOR_SLOPE = { (unitless) : [0, 100, 150] } as RealBoundSpec;
-const VOR_HANDLE = { (unitless) : [15, 33, 45] } as RealBoundSpec;
-const VOR_BIAS = { (unitless) : [-100, 0, 100] } as RealBoundSpec;
+const VOR_SPLINE_PULL = { (unitless) : [0, 80, 100] } as RealBoundSpec;
+const VOR_BEZIER_PULL = { (unitless) : [0, 60, 100] } as RealBoundSpec;
 
 function vorCurved(def is map) returns boolean
 {
-    return (def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER) && def.bend > 0;
+    return def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER;
 }
 
-// A and B are in millimetres. Limit the transverse slope so a side stays
-// in the fan between its endpoints and its site. Far extensions of a
-// bisector and tiny spans next to a wide rib need especially gentle bends.
-function vorSpan(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
-                 signValue is number, sense is number, def is map, localOnly is boolean)
+// Each side supplies ONE anchor and a pair of opposed, collinear handles.
+// The span from anchor i to i+1 replaces the corner between those sides.
+// All points and tangent vectors here are in plane coordinates, in mm.
+function vorMidLoop(sk is Sketch, label is string, sides is array, def is map)
 {
-    const chord = b - a;
-    const span = norm(chord);
-    const along = chord / span;
-    const normal = vector(-along[1], along[0]);
-    const height = abs(dot(site - a, normal));
-    const reach = max(abs(dot(site - a, along)), abs(dot(site - b, along)));
-    var fraction = def.bend / 100;
-    var slopeFactor = 1;
-    var curvatureFactor = 1;
-    if (def.edgeStyle == VorEdgeStyle.BEZIER)
+    const n = size(sides);
+    if (n < 2)
+        throw regenError("The opening has too few sides to form a curve.", ["edgeStyle"]);
+    const spline = def.edgeStyle == VorEdgeStyle.SPLINE;
+    const pull = (spline ? def.splinePull : def.bezierPull) / 100;
+    var handles = [];
+    for (var i = 0; i < n; i += 1)
     {
-        const handle = def.handleLength / 100;
-        slopeFactor = (4 / 3) * (1 + abs(def.handleBias) / 100) / handle;
-        curvatureFactor = 12 * (1 + abs(def.handleBias) / 100) * (0.33 / handle)^2;
-    }
-    else
-    {
-        slopeFactor = 3.6 * (1 + def.waveMix / 100) * max(1, def.endSlope / 100);
-        curvatureFactor = 14 + 0.35 * def.waveMix + 0.4 * abs(def.endSlope - 100);
-    }
-    fraction = min(fraction, 0.78 * height / (slopeFactor * reach));
-    if (def.width != undefined)
-        fraction = min(fraction, 1.25 * span / (curvatureFactor * (def.width / millimeter)));
-    const lift = span * fraction * signValue;
-    if (abs(lift) < 0.0001 || span < 0.005)
-    {
-        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
-        return;
-    }
-    if (def.edgeStyle == VorEdgeStyle.BEZIER)
-    {
-        const advance = chord * (def.handleLength / 100);
-        const bias = sense * def.handleBias / 100;
-        const handle = normal * (4 * lift / 3);
-        const p = a + advance + handle * (1 + bias);
-        const q = b - advance + handle * (1 - bias);
-        skBezier(sk, label, { "points" : [a * millimeter, p * millimeter, q * millimeter, b * millimeter] });
-    }
-    else
-    {
-        // Local punches bend only inward. Blend to a double lobe there.
-        const mix = def.waveMix / 100;
-        var pts = [a * millimeter];
-        for (var k = 1; k < 4; k += 1)
+        const side = sides[i];
+        var reach = side.half;
+        if (spline)
         {
-            const u = k / 4;
-            const wave = sin(360 * u * degree);
-            const y = (1 - mix) * sin(180 * u * degree) + mix * (localOnly ? abs(wave) : sense * wave);
-            pts = append(pts, (a + u * chord + normal * (lift * y)) * millimeter);
+            // Use one tangent magnitude for both spans at this anchor.
+            // Half the harmonic mean of chord lengths damps long/short transitions.
+            const left = norm(side.mid - sides[(i + n - 1) % n].mid);
+            const right = norm(side.mid - sides[(i + 1) % n].mid);
+            if (min(left, right) < 1e-6)
+                throw regenError("Two side midpoints coincide. Change the seed or cell count.", ["seed", "count"]);
+            reach = min(reach, left * right / (left + right));
         }
-        const slope = normal * (PI * lift * def.endSlope / 100);
-        const first = 1 - mix + 2 * mix * (localOnly ? 1 : sense);
-        const last = localOnly ? -first : mix - 1 + 2 * mix * sense;
-        skFitSpline(sk, label, { "points" : append(pts, b * millimeter),
-                    "parameters" : [0, 0.25, 0.5, 0.75, 1],
-                    "startDerivative" : (chord + first * slope) * millimeter,
-                    "endDerivative" : (chord + last * slope) * millimeter });
+        handles = append(handles, side.dir * (pull * reach));
+    }
+    for (var i = 0; i < n; i += 1)
+    {
+        const j = (i + 1) % n;
+        const a = sides[i].mid * millimeter;
+        const b = sides[j].mid * millimeter;
+        const name = label ~ "span" ~ i;
+        if (sides[i].extend == true)
+        {
+            // This vertex is on the artificial clipping frame. Carry both
+            // sides past the real boundary so a zero rim stays open.
+            const corner = sides[i].end * millimeter;
+            skLineSegment(sk, name ~ "a", { "start" : a, "end" : corner });
+            skLineSegment(sk, name ~ "b", { "start" : corner, "end" : b });
+        }
+        else if (pull == 0 && n > 2)
+            skLineSegment(sk, name, { "start" : a, "end" : b });
+        else
+        {
+            const h = handles[i] * millimeter;
+            const k = handles[j] * millimeter;
+            if (n == 2 && pull == 0)
+                throw regenError("A two-sided opening needs positive pull.", ["edgeStyle"]);
+            if (spline)
+                skFitSpline(sk, name, { "points" : [a, b], "parameters" : [0, 1],
+                            "startDerivative" : 3 * h, "endDerivative" : 3 * k });
+            else
+                skBezier(sk, name, { "points" : [a, a + h, b - k, b] });
+        }
     }
 }
 
-// Use the original site numbers, including on translated copies. Reversing
-// a pair reverses the normal, wave and handle bias together at a seam.
-function vorDivider(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
-                    i is number, j is number, def is map)
+// B-rep edges are unordered. Follow connected endpoints and reverse the
+// tangent with the edge. For curved trims use the half-arc-length tangent.
+function vorMidFace(context is Context, sk is Sketch, label is string, face is Query, pl is Plane, def is map)
 {
-    if (!vorCurved(def))
+    const axisY = cross(pl.normal, pl.x);
+    var edges = [];
+    for (var edge in evaluateQuery(context, qAdjacent(face, AdjacencyType.EDGE, EntityType.EDGE)))
     {
-        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
-        return;
+        const loc = evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 0.5, 1],
+                                                 "arcLengthParameterization" : true });
+        const a = worldToPlane(pl, loc[0].origin) / millimeter;
+        const b = worldToPlane(pl, loc[2].origin) / millimeter;
+        const mid = worldToPlane(pl, loc[1].origin) / millimeter;
+        const d = loc[1].direction;
+        if (norm(a - b) < 1e-6)
+        {
+            // A whole circle or periodic edge has no distinct end vertices.
+            const ring = evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 0.25, 0.5, 0.75],
+                                                       "arcLengthParameterization" : true });
+            var anchors = [];
+            for (var pos in ring)
+                anchors = append(anchors, { "mid" : worldToPlane(pl, pos.origin) / millimeter,
+                    "dir" : vector(dot(pos.direction, pl.x), dot(pos.direction, axisY)),
+                    "half" : evLength(context, { "entities" : edge }) / (8 * millimeter) });
+            vorMidLoop(sk, label ~ "ring" ~ size(edges), anchors, def);
+            edges = append(edges, { "used" : true });
+        }
+        else
+            edges = append(edges, { "a" : a, "b" : b, "mid" : mid, "used" : false,
+                "dir" : vector(dot(d, pl.x), dot(d, axisY)), "half" : min(norm(a - mid), norm(b - mid)) });
     }
-    const p = i % def.count;
-    const q = j % def.count;
-    const sense = p < q ? 1 : -1;
-    const phase = sin((12.9898 * min(p, q) + 78.233 * max(p, q) + 1.713 * def.seed) * radian);
-    const weight = (phase < 0 ? -1 : 1) * (0.65 + 0.35 * abs(phase));
-    vorSpan(sk, label, a, b, site, sense * weight, sense, def, false);
+    for (var start = 0; start < size(edges); start += 1)
+    {
+        if (edges[start].used)
+            continue;
+        var point = edges[start].a;
+        var sides = [];
+        for (var step = 0; step < size(edges); step += 1)
+        {
+            var found = false;
+            for (var k = 0; k < size(edges); k += 1)
+            {
+                const side = edges[k];
+                if (side.used)
+                    continue;
+                const forward = norm(point - side.a) < 1e-5;
+                if (!forward && norm(point - side.b) >= 1e-5)
+                    continue;
+                sides = append(sides, { "mid" : side.mid, "half" : side.half,
+                                  "dir" : forward ? side.dir : -side.dir });
+                edges[k].used = true;
+                point = forward ? side.b : side.a;
+                found = true;
+                break;
+            }
+            if (!found)
+                throw regenError("Could not follow the cell outline. Try another seed.", ["seed"]);
+            if (norm(point - edges[start].a) < 1e-5)
+                break;
+        }
+        vorMidLoop(sk, label ~ "loop" ~ start, sides, def);
+    }
 }
 
 // Park-Miller generator. Integer products remain exactly representable.
@@ -208,9 +242,9 @@ function vorClip(poly is array, a is Vector, b is Vector, j is number) returns a
     return outPoly;
 }
 
-function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, def is map)
+function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector)
 {
-    const pad = norm(hi - lo) * (vorCurved(def) ? 0.005 : 0.05);
+    const pad = norm(hi - lo) * 0.05;
     const s = lo - vector(pad, pad);
     const t = hi + vector(pad, pad);
     const frame = [{ "p" : s, "owner" : -1 },
@@ -230,7 +264,8 @@ function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, def 
         {
             // Emit each shared edge exactly once.
             if (node.owner > i && norm(node.p - prev) > 1e-5)
-                vorDivider(sk, "e" ~ i ~ "_" ~ node.owner, prev, node.p, sites[i], i, node.owner, def);
+                skLineSegment(sk, "e" ~ i ~ "_" ~ node.owner,
+                    { "start" : prev * millimeter, "end" : node.p * millimeter });
             prev = node.p;
         }
     }
@@ -245,7 +280,7 @@ function latticePlanes(context is Context, face is Query, pl is Plane) returns a
     var lines = [];
     for (var edge in evaluateQuery(context, qAdjacent(face, AdjacencyType.EDGE, EntityType.EDGE)))
     {
-        const curve = evCurveDefinition(context, { "edge" : edge, "returnBSplinesAsOther" : true });
+        const curve = evCurveDefinition(context, { "edge" : edge });
         if (!(curve is Line))
             return [];
         const pair = evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 1] });
@@ -489,7 +524,7 @@ function drawOpeningPlan(sk is Sketch, label is string, plan is map)
 // radius R. Short sides may disappear without overlapping fillet arcs.
 function latticeOpening(sk is Sketch, label is string, planes is array,
                         lo is Vector, hi is Vector, halfWidth is number, border is number, r is number,
-                        autoScale is number, openEnds is boolean)
+                        autoScale is number, openEnds is boolean, def is map)
 {
     var poly = [{ "p" : lo, "owner" : -1 },
                 { "p" : vector(hi[0], lo[1]), "owner" : -1 },
@@ -513,7 +548,23 @@ function latticeOpening(sk is Sketch, label is string, planes is array,
     if (n > 1 && norm(pts[0] - pts[n - 1]) <= 1e-5)
         n -= 1;
     if (n < 3)
-        throw regenError("Opening " ~ label ~ " is too small. Reduce border, rib width, radius or count.", ["width", "radius", "count"]);
+        throw regenError("Opening " ~ label ~ " is too small. Reduce border, rib width or count.", ["width", "count"]);
+    if (vorCurved(def))
+    {
+        var sides = [];
+        for (var k = 0; k < n; k += 1)
+        {
+            const a = pts[k];
+            const b = pts[(k + 1) % n];
+            const extended = openEnds && (b[0] <= lo[0] + halfWidth + 1e-5 ||
+                    b[1] <= lo[1] + halfWidth + 1e-5 || b[0] >= hi[0] - halfWidth - 1e-5 ||
+                    b[1] >= hi[1] - halfWidth - 1e-5);
+            sides = append(sides, { "mid" : (a + b) / 2, "dir" : normalize(b - a),
+                    "half" : norm(b - a) / 2, "end" : b, "extend" : extended });
+        }
+        vorMidLoop(sk, label, sides, def);
+        return;
+    }
     if (autoScale > 0)
     {
         drawOpeningPlan(sk, label, openingPlan(pts, n, autoScale, openEnds, lo, hi, halfWidth));
@@ -543,6 +594,29 @@ function latticeExtrude(context is Context, opId is Id, profiles is Query, pl is
     opExtrude(context, opId, { "entities" : profiles, "direction" : pl.normal,
                 "endBound" : BoundingType.BLIND, "endDepth" : depth });
     return qCreatedBy(opId, EntityType.BODY);
+}
+
+// For trimmed and non-convex cells the kernel supplies the inset outline.
+// Replace that temporary solid with its midpoint profile before cutting.
+function vorMidTool(context is Context, subId is Id, guide is Query, pl is Plane,
+                    depth is ValueWithUnits, def is map) returns Query
+{
+    const base = qCoincidesWithPlane(qOwnedByBody(guide, EntityType.FACE), pl);
+    const skId = subId + "profile";
+    const sk = newSketchOnPlane(context, skId, { "sketchPlane" : pl });
+    var index = 0;
+    for (var face in evaluateQuery(context, base))
+    {
+        vorMidFace(context, sk, "loop" ~ index, face, pl, def);
+        index += 1;
+    }
+    skSolve(sk);
+    const profiles = qSketchRegion(skId, true);
+    if (size(evaluateQuery(context, profiles)) != index || index == 0)
+        throw regenError("A curved opening did not close. Adjust pull or change the seed.", ["edgeStyle", "seed"]);
+    const punch = latticeExtrude(context, subId + "punch", profiles, pl, depth);
+    opDeleteBodies(context, subId + "remove", { "entities" : qUnion([guide, qCreatedBy(skId, EntityType.BODY)]) });
+    return punch;
 }
 
 // Solve tangencies on the already inset cutter in millimetres. Each
@@ -602,7 +676,7 @@ function boundaryTravel(joint is map, r is number) returns array
 function boundaryLimit(joints is array, lengths is array, values is array, active is array, stepMM is number) returns number
 {
     var used = [];
-    for (var k = 0; k < size(lengths); k += 1)
+    for (var l = 0; l < size(lengths); l += 1)
         used = append(used, 0);
     for (var i = 0; i < size(joints); i += 1)
     {
@@ -836,37 +910,6 @@ function fitNativeCorners(context is Context, subId is Id, tool is Query, pl is 
 
 // For a curved or re-entrant cell, shrink an individual prismatic cutter.
 // Only convex, vertical cutter edges make inside corners on the lattice.
-// Some spline walls fail when the kernel tries to offset and merge all
-// adjoining faces at once. Instead thicken the sides inward and cut away that band.
-// Keep the full requested inset or fail the feature, never thin one rib.
-function vorInset(context is Context, opId is Id, walls is Query, amount is ValueWithUnits, def is map)
-{
-    if (!vorCurved(def))
-    {
-        opOffsetFace(context, opId, { "moveFaces" : walls, "offsetDistance" : -amount });
-        return;
-    }
-    var done = false;
-    try silent
-    {
-        opOffsetFace(context, opId + "direct", { "moveFaces" : walls, "offsetDistance" : -amount });
-        done = true;
-    }
-    if (!done)
-    {
-        const owner = qUnion(evaluateQuery(context, qOwnerBody(walls)));
-        const bandId = opId + "band";
-        opThicken(context, bandId, { "entities" : walls, "thickness1" : 0 * millimeter,
-                    "thickness2" : amount, "keepTools" : true });
-        opBoolean(context, opId + "removeBand", { "targets" : owner,
-                    "tools" : qCreatedBy(bandId, EntityType.BODY),
-                    "operationType" : BooleanOperationType.SUBTRACTION });
-        if (size(evaluateQuery(context, owner)) != 1 ||
-            !isQueryEmpty(context, qSubtraction(qCreatedBy(opId + "removeBand", EntityType.BODY), owner)))
-            throw regenError("An offset split the opening.", ["width", "bend"]);
-    }
-}
-
 function latticeCutter(context is Context, subId is Id, face is Query, pl is Plane,
                        depth is ValueWithUnits, def is map) returns map
 {
@@ -881,7 +924,7 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
     try
     {
         if (inset == half || isQueryEmpty(context, rimEdges))
-            vorInset(context, subId + "inset", walls, half, def);
+            opOffsetFace(context, subId + "inset", { "moveFaces" : walls, "offsetDistance" : -half });
         else
         {
             const rimWalls = qIntersection([walls, rimHistory]);
@@ -889,16 +932,20 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
                 throw regenError("Could not identify perimeter.");
             const innerWalls = qSubtraction(walls, rimWalls);
             if (!isQueryEmpty(context, innerWalls))
-                vorInset(context, subId + "rib", innerWalls, half, def);
+                opOffsetFace(context, subId + "rib", { "moveFaces" : innerWalls, "offsetDistance" : -half });
             if (!isQueryEmpty(context, rimWalls))
-                vorInset(context, subId + "rim", rimWalls, inset, def);
+                opOffsetFace(context, subId + "rim", { "moveFaces" : rimWalls, "offsetDistance" : -inset });
         }
     }
     catch
     {
-        if (vorCurved(def))
-            throw regenError("Cannot offset a curved opening. Reduce bend, rib width or border.", ["bend", "width", "customBorder"]);
         throw regenError("A boundary opening cannot be inset. Reduce the border or rib width.", ["width", "customBorder"]);
+    }
+    if (vorCurved(def))
+    {
+        if (def.drawDirect == true)
+            return { "tool" : tool, "adjusted" : 0 };
+        return { "tool" : vorMidTool(context, subId + "mid", tool, pl, depth, def), "adjusted" : 0 };
     }
     var adjusted = 0;
     if (def.autoScale > 0 || def.radius > 0 * meter)
@@ -942,28 +989,7 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
             }
             catch
             {
-                if (!vorCurved(def))
-                    throw regenError("Inside radius does not fit a boundary cell. Reduce it or change the seed.", ["radius", "seed"]);
-                // A combined fillet can fail when short spline edges meet.
-                // Retry separately, retaining the requested fixed radius.
-                var origins = [];
-                for (var corner in corners)
-                    origins = append(origins, evEdgeTangentLine(context, { "edge" : corner, "parameter" : 0.5 }).origin);
-                try
-                {
-                    for (var k = 0; k < size(origins); k += 1)
-                    {
-                        const joint = qContainsPoint(qParallelEdges(qOwnedByBody(tool, EntityType.EDGE), pl.normal), origins[k]);
-                        if (size(evaluateQuery(context, joint)) != 1)
-                            throw regenError("Corner consumed.");
-                        opFillet(context, subId + ("single" ~ k), { "entities" : joint,
-                                    "radius" : def.radius, "tangentPropagation" : false });
-                    }
-                }
-                catch
-                {
-                    throw regenError("A curved corner cannot take this radius. Reduce it or use Maximise radii.", ["radius", "maximiseRadii"]);
-                }
+                throw regenError("Inside radius does not fit a boundary cell. Reduce it or change the seed.", ["radius", "seed"]);
             }
         }
     }
@@ -971,31 +997,19 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
 }
 
 // Rebuild the trimmed network using native sketch primitives.
-// A trim or offset of a spline need not be a polynomial cubic. Refit
-// splines in arc length or subdivide a cubic fit where its samples miss
+// Recover trimmed cubics for open ends. Split a fit if samples miss
 // by over 0.002 mm. All pieces share the exact sampled endpoints.
 function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane, edge is Query, def is map)
 {
-    const cubic = def.edgeStyle == VorEdgeStyle.BEZIER;
+
     var params = [];
     for (var k = 0; k <= 24; k += 1)
         params = append(params, k / 24);
     const samples = evEdgeTangentLines(context, { "edge" : edge, "parameters" : params,
-                                                  "arcLengthParameterization" : !cubic });
+                                                  "arcLengthParameterization" : false });
     var pts = [];
     for (var sample in samples)
         pts = append(pts, worldToPlane(pl, sample.origin));
-    if (!cubic)
-    {
-        const yAxis = cross(pl.normal, pl.x);
-        const length = evLength(context, { "entities" : edge });
-        const first = samples[0].direction;
-        const last = samples[24].direction;
-        skFitSpline(sk, label, { "points" : pts, "parameters" : params,
-                   "startDerivative" : vector(dot(first, pl.x), dot(first, yAxis)) * length,
-                   "endDerivative" : vector(dot(last, pl.x), dot(last, yAxis)) * length });
-        return;
-    }
     var startIndex = 0;
     while (startIndex < 24)
     {
@@ -1021,7 +1035,11 @@ function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane
             }
             if (fits || step <= 3)
             {
-                skBezier(sk, label ~ "_" ~ startIndex, { "points" : [a, b, c, d] });
+                if (def.edgeStyle == VorEdgeStyle.SPLINE)
+                    skFitSpline(sk, label ~ "_" ~ startIndex, { "points" : [a, d], "parameters" : [0, 1],
+                            "startDerivative" : 3 * (b - a), "endDerivative" : 3 * (d - c) });
+                else
+                    skBezier(sk, label ~ "_" ~ startIndex, { "points" : [a, b, c, d] });
                 startIndex += step;
                 break;
             }
@@ -1030,9 +1048,9 @@ function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane
     }
 }
 
-function vorSketch(context is Context, sketchId is Id, pl is Plane, edges is array, def is map)
+function vorOutline(context is Context, sk is Sketch, pl is Plane, edges is array, def is map)
 {
-    const sk = newSketchOnPlane(context, sketchId, { "sketchPlane" : pl });
+
     var k = 0;
     for (var edge in edges)
     {
@@ -1056,7 +1074,7 @@ function vorSketch(context is Context, sketchId is Id, pl is Plane, edges is arr
             throw regenError("Enable solid output to preserve this boundary curve.", ["solidOutput"]);
         k += 1;
     }
-    skSolve(sk);
+
 }
 
 annotation { "Feature Type Name" : "Voronoi lattice" }
@@ -1077,26 +1095,16 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
 
         annotation { "Name" : "Cell edges", "Default" : VorEdgeStyle.STRAIGHT }
         definition.edgeStyle is VorEdgeStyle;
-        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
+        if (definition.edgeStyle == VorEdgeStyle.SPLINE)
         {
-            annotation { "Name" : "Bend (%)", "Description" : "Target bend relative to the span. Short and crowded edges are limited locally. Zero restores straight dividers." }
-            isReal(definition.bend, VOR_BEND);
-            if (definition.edgeStyle == VorEdgeStyle.SPLINE)
-            {
-                annotation { "Name" : "Wave mix (%)", "Description" : "Blend a single bow into an S-shaped wave." }
-                isReal(definition.waveMix, VOR_WAVE);
-                annotation { "Name" : "End slope (%)", "Description" : "Zero aligns the end tangents with the chord. 100 follows the wave." }
-                isReal(definition.endSlope, VOR_SLOPE);
-            }
-            else
-            {
-                annotation { "Name" : "Handle length (%)", "Description" : "Distance of both control points along the chord, measured from their respective ends." }
-                isReal(definition.handleLength, VOR_HANDLE);
-                annotation { "Name" : "Handle bias (%)", "Description" : "Shift the bow toward one end. Zero gives balanced handles." }
-                isReal(definition.handleBias, VOR_BIAS);
-            }
+            annotation { "Name" : "Spline pull (%)", "Description" : "Pull along each side at its midpoint. Neighbouring spans balance the tangent length. Zero connects midpoints directly." }
+            isReal(definition.splinePull, VOR_SPLINE_PULL);
         }
-
+        else if (definition.edgeStyle == VorEdgeStyle.BEZIER)
+        {
+            annotation { "Name" : "Bézier pull (%)", "Description" : "Move both handles from the midpoint towards the ends of its side. At 100% they reach the vertices." }
+            isReal(definition.bezierPull, VOR_BEZIER_PULL);
+        }
 
 
         annotation { "Name" : "Rib width", "Description" : "Full width between openings. The border follows this width by default." }
@@ -1111,18 +1119,21 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
             isLength(definition.borderWidth, LATTICE_BORDER);
         }
 
-        annotation { "Name" : "Maximise radii", "Default" : false,
-                     "Description" : "Grow each corner until its neighbours use the available edge length." }
-        definition.maximiseRadii is boolean;
-        if (definition.maximiseRadii)
+        if (definition.edgeStyle == VorEdgeStyle.STRAIGHT)
         {
-            annotation { "Name" : "Radius percentage (%)", "Description" : "100 uses the full fitted radii. 50 halves each radius." }
-            isReal(definition.radiusPercent, RADIUS_PERCENT);
-        }
-        else
-        {
-            annotation { "Name" : "Inside radius", "Description" : "Fixed in-plane radius for all corners. Zero makes sharp corners." }
-            isLength(definition.radius, LATTICE_RADIUS);
+            annotation { "Name" : "Maximise radii", "Default" : false,
+                         "Description" : "Grow each corner until its neighbours use the available edge length." }
+            definition.maximiseRadii is boolean;
+            if (definition.maximiseRadii)
+            {
+                annotation { "Name" : "Radius percentage (%)", "Description" : "100 uses the full fitted radii. 50 halves each radius." }
+                isReal(definition.radiusPercent, RADIUS_PERCENT);
+            }
+            else
+            {
+                annotation { "Name" : "Inside radius", "Description" : "Fixed in-plane radius for all corners. Zero makes sharp corners." }
+                isLength(definition.radius, LATTICE_RADIUS);
+            }
         }
 
         annotation { "Name" : "Create solid", "Default" : false }
@@ -1137,7 +1148,9 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
         if (size(evaluateQuery(context, definition.region)) != 1)
             throw regenError("Select one shaded region of a finished sketch.", ["region"]);
         definition.autoScale = -1;
-        if (definition.maximiseRadii == true)
+        if (vorCurved(definition))
+            definition.radius = 0 * millimeter;
+        else if (definition.maximiseRadii == true)
         {
             definition.autoScale = definition.radiusPercent / 100;
             definition.radius = 0 * millimeter;
@@ -1199,12 +1212,11 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
         {
             const toolId = id + "bisectors";
             const sk = newSketchOnPlane(context, toolId, { "sketchPlane" : pl });
-            vorTools(sk, sites, lo, hi, definition);
+            vorTools(sk, sites, lo, hi);
             skSolve(sk);
             opSplitFace(context, id + "trim", {
                         "faceTargets" : faces,
-                        // Bézier control polygons must never split the sheet.
-                        "edgeTools" : qConstructionFilter(qCreatedBy(toolId, EntityType.EDGE), ConstructionObject.NO),
+                        "edgeTools" : qCreatedBy(toolId, EntityType.EDGE),
                         "extendToCompletion" : false });
             opDeleteBodies(context, id + "clearTools", { "entities" : qCreatedBy(toolId, EntityType.BODY) });
         }
@@ -1216,6 +1228,7 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
         var depth = 1 * millimeter;
         if (definition.solidOutput)
             depth = definition.depth;
+        definition.drawDirect = vorCurved(definition) && !openEnds && !definition.solidOutput;
         const plate = latticeExtrude(context, id + "plate", definition.region, pl, depth);
         var tools = [];
         var adjusted = 0;
@@ -1240,6 +1253,34 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
         }
         if (adjusted > 0)
             reportFeatureWarning(context, id, "Boundary corners with reduced or omitted radii: " ~ adjusted);
+        if (definition.drawDirect)
+        {
+            // Preserve the actual midpoint entities and handle positions in
+            // framed sketch output. Only open ends need a Boolean trim.
+            const outId = id + "lattice";
+            const resultSketch = newSketchOnPlane(context, outId, { "sketchPlane" : pl });
+            const outer = qAdjacent(definition.region, AdjacencyType.EDGE, EntityType.EDGE);
+            vorOutline(context, resultSketch, pl, evaluateQuery(context, outer), definition);
+            for (var k = 0; k < size(polygons); k += 1)
+                latticeOpening(resultSketch, "opening" ~ k, polygons[k], lo, hi,
+                    definition.width / (2 * millimeter), min(border, definition.width / 2) / millimeter,
+                    0, -1, false, definition);
+            for (var k = 0; k < size(tools); k += 1)
+            {
+                const bottom = qCoincidesWithPlane(qOwnedByBody(tools[k], EntityType.FACE), pl);
+                var part = 0;
+                for (var baseFace in evaluateQuery(context, bottom))
+                {
+                    vorMidFace(context, resultSketch, "trim" ~ k ~ "_" ~ part, baseFace, pl, definition);
+                    part += 1;
+                }
+            }
+            skSolve(resultSketch);
+            if (size(evaluateQuery(context, qSketchRegion(outId))) < total + 1)
+                throw regenError("Some midpoint loops failed. Check pull or rib width.", ["edgeStyle", "width"]);
+            opDeleteBodies(context, id + "clearGuides", { "entities" : qUnion(append(append(tools, sheet), plate)) });
+            return;
+        }
         if (size(polygons) + size(plans) > 0)
         {
             const holesId = id + "openings";
@@ -1247,13 +1288,13 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
             for (var k = 0; k < size(polygons); k += 1)
                 latticeOpening(holes, "C" ~ (k + 1), polygons[k], lo, hi,
                                definition.width / (2 * millimeter), (openEnds ? definition.width / 2 : min(border, definition.width / 2)) / millimeter,
-                               definition.radius / millimeter, definition.autoScale, openEnds);
+                               definition.radius / millimeter, definition.autoScale, openEnds, definition);
             for (var i = 0; i < size(plans); i += 1)
                 drawOpeningPlan(holes, "rim" ~ i, plans[i]);
             skSolve(holes);
             const profiles = qSketchRegion(holesId);
             if (size(evaluateQuery(context, profiles)) != size(polygons) + size(plans))
-                throw regenError("Opening profiles could not be closed. Try another seed or smaller dimensions.", ["seed", "width", "radius"]);
+                throw regenError("Opening profiles could not be closed. Try another seed or smaller dimensions.", ["seed", "width"]);
             tools = append(tools, latticeExtrude(context, id + "punches", profiles, pl, depth));
             opDeleteBodies(context, id + "removeProfiles", { "entities" : qCreatedBy(holesId, EntityType.BODY) });
         }
@@ -1268,7 +1309,9 @@ export const voronoiLattice = defineFeature(function(context is Context, id is I
             const base = qCoincidesWithPlane(qOwnedByBody(resultBodies, EntityType.FACE), pl);
             const perimeter = qAdjacent(base, AdjacencyType.EDGE, EntityType.EDGE);
             const outputId = id + "lattice";
-            vorSketch(context, outputId, pl, evaluateQuery(context, perimeter), definition);
+            const sketch = newSketchOnPlane(context, outputId, { "sketchPlane" : pl });
+            vorOutline(context, sketch, pl, evaluateQuery(context, perimeter), definition);
+            skSolve(sketch);
             if (size(evaluateQuery(context, qSketchRegion(outputId))) < (openEnds ? 1 : total + 1))
                 throw regenError("Sketch profiles could not be resolved. Try solid output.", ["solidOutput"]);
             opDeleteBodies(context, id + "clearPlate", { "entities" : resultBodies });

@@ -26,7 +26,7 @@ export function sample(count, variation, seed) {
 }
 
 // Clip a convex polygon by the perpendicular bisector, inset by half a rib.
-function clip(poly, x, y, a, b, half, owner) {
+function clip(poly, x, y, a, b, half) {
   const dx = a-x, dy = b-y;
   const offset = half * Math.hypot(dx,dy);
   const dist = ([u,v]) => (u-(a+x)/2)*dx + (v-(b+y)/2)*dy + offset;
@@ -36,7 +36,7 @@ function clip(poly, x, y, a, b, half, owner) {
     const next = dist(q);
     if ((d > 0) !== (next > 0)) {
       const t = d / (d - next);
-      out.push([p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1]),d<=0?q[2]:owner]);
+      out.push([p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])]);
     }
     if (next <= 0) out.push(q);
     p = q;
@@ -45,86 +45,69 @@ function clip(poly, x, y, a, b, half, owner) {
   return out;
 }
 
-// The curved preview strokes a shared path. Use the same control values
-// as the CAD tools, with SVG clipping in place of offsets and fillets.
-function divider(a,b,site,i,j,opts) {
-  const {style,bend,handleLength,handleBias,waveMix,endSlope,seed,width} = opts;
-  const dx=b[0]-a[0], dy=b[1]-a[1], length=Math.hypot(dx,dy);
-  if (length<1e-5) return '';
-  const nx=-dy/length, ny=dx/length;
-  const x=site[0]-a[0], y=site[1]-a[1];
-  const reach=(x*dx+y*dy)/length;
-  const fan=Math.abs(x*nx+y*ny)/Math.max(Math.abs(reach),Math.abs(reach-length));
-  const cubic=style==='bezier', handle=handleLength/100, bias=handleBias/100, mix=waveMix/100;
-  const slope=cubic ? 4/3*(1+Math.abs(bias))/handle : 3.6*(1+mix)*Math.max(1,endSlope/100);
-  const curvature=cubic ? 12*(1+Math.abs(bias))*(.33/handle)**2 :
-    14+.35*waveMix+.4*Math.abs(endSlope-100);
-  const phase=Math.sin(12.9898*i+78.233*j+1.713*seed);
-  const lift=length*Math.min(bend/100,.78*fan/slope,width?1.25*length/(curvature*width):1)*
-    (phase<0?-1:1)*(.65+.35*Math.abs(phase));
-  const point=(u,h)=> (a[0]+u*dx+nx*h).toFixed(5)+','+(60-a[1]-u*dy-ny*h).toFixed(5);
-  let path='M'+point(0,0);
-  if (length<.005 || Math.abs(lift)<.0001) return path+'L'+point(1,0);
-  if (cubic) return path+'C'+point(handle,4/3*lift*(1+bias))+' '+
-    point(1-handle,4/3*lift*(1-bias))+' '+point(1,0);
-  // Clamped cubic interpolation in four equal intervals. Solve the
-  // tridiagonal system for the three interior derivatives.
-  const h=[0,1,2,3,4].map(k=>lift*((1-mix)*Math.sin(Math.PI*k/4)+mix*Math.sin(Math.PI*k/2)));
-  const d=Math.PI*lift*endSlope/400;
-  const m=[d*(1+mix),0,0,0,d*(3*mix-1)];
-  const left=3*(h[2]-h[0])-m[0], right=3*(h[4]-h[2])-m[4];
-  m[2]=(12*(h[3]-h[1])-left-right)/14;
-  m[1]=(left-m[2])/4;
-  m[3]=(right-m[2])/4;
-  for(let k=0;k<4;k++) path+='C'+point((k+1/3)/4,h[k]+m[k]/3)+' '+
-    point((k+2/3)/4,h[k+1]-m[k+1]/3)+' '+point((k+1)/4,h[k+1]);
-  return path;
+const dist = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const point = ([x,y]) => x.toFixed(4)+','+(60-y).toFixed(4);
+
+// Mirror the CAD midpoint tangents. The clamped Hermite spline is shown
+// with equivalent SVG cubic controls, one third of each end derivative.
+function midpointPath(poly,style,pull,frame,guides) {
+  const n=poly.length;
+  const mid=poly.map(([x,y],i)=>[(x+poly[(i+1)%n][0])/2,(y+poly[(i+1)%n][1])/2]);
+  const handles=poly.map((a,i)=>{
+    const b=poly[(i+1)%n], len=dist(a,b);
+    let reach=len/2;
+    if(style==='spline') {
+      const l=dist(mid[i],mid[(i+n-1)%n]), r=dist(mid[i],mid[(i+1)%n]);
+      reach=Math.min(reach,l*r/(l+r));
+    }
+    const t=reach*pull/(100*len);
+    return [(b[0]-a[0])*t,(b[1]-a[1])*t];
+  });
+  const control=(i,sign)=>mid[i].map((x,k)=>x+sign*handles[i][k]);
+  const atFrame=([x,y])=>frame<0 &&
+    (x<=frame+1e-5 || y<=frame+1e-5 || x>=100-frame-1e-5 || y>=60-frame-1e-5);
+  let d='M'+point(mid[0]), overlay='';
+  for(let i=0;i<n;i++) {
+    const j=(i+1)%n;
+    if(atFrame(poly[j])) d+='L'+point(poly[j])+' '+point(mid[j]);
+    else if(!pull) d+='L'+point(mid[j]);
+    else d+='C'+point(control(i,1))+' '+point(control(j,-1))+' '+point(mid[j]);
+  }
+  if(guides) {
+    overlay='<polygon points="'+poly.map(point).join(' ')+'" fill="none" stroke="#799ca2" stroke-width=".2" stroke-dasharray=".65 .4"/>';
+    for(let i=0;i<n;i++) {
+      const a=control(i,-1), b=control(i,1);
+      overlay+='<path d="M'+point(a)+'L'+point(b)+'" stroke="#e27636" stroke-width=".2"/>';
+      for(const [x,y] of [a,b]) overlay+='<circle cx="'+x+'" cy="'+(60-y)+'" r=".27" fill="#e27636"/>';
+      overlay+='<circle cx="'+mid[i][0]+'" cy="'+(60-mid[i][1])+'" r=".46" fill="#10424c" stroke="white" stroke-width=".16"/>';
+    }
+  }
+  return {d:d+'Z',overlay};
 }
 
-function curvedDiagram(sites,opts) {
-  const {width,border}=opts;
-  const extra=width&&!border ? width+2+.5*Math.sqrt(6000/sites.length) : 0;
-  const pad=extra+.005*Math.hypot(100+2*extra,60+2*extra);
-  let lines='',dots='';
-  for(const [i,site] of sites.entries()) {
-    let poly=[[-pad,-pad],[100+pad,-pad],[100+pad,60+pad],[-pad,60+pad]];
-    for(const [j,[x,y]] of sites.entries())
-      if(i!==j) poly=clip(poly,...site,x,y,0,j);
-    let a=poly.at(-1);
-    for(const b of poly) {
-      if(b[2]>i) lines+=divider(a,b,site,i,b[2],opts);
-      a=b;
+export function diagram({count,variation,seed,width,border,style='straight',pull,guides}) {
+  const sites=sample(count,variation,seed);
+  const curved=style!=='straight';
+  const frame=curved && width && !border ? -width/2-.5*Math.sqrt(6000/count) : width ? border : 0;
+  let markup='<rect width="100" height="60" fill="'+(width?'#10424c':'#f3f8f6')+'"/>', overlay='';
+  let collapsed=0;
+  for(const [i,[x,y]] of sites.entries()) {
+    let poly=[[frame,frame],[100-frame,frame],[100-frame,60-frame],[frame,60-frame]];
+    for(const [j,[a,b]] of sites.entries()) {
+      if(i!==j) poly=clip(poly,x,y,a,b,width/2);
+      if(poly.length<3) break;
     }
-    if(!width) dots+='<circle cx="'+site[0]+'" cy="'+(60-site[1])+'" r=".56" fill="#cc502b"/>';
+    poly=poly.filter((p,k)=>dist(p,poly[(k+1)%poly.length])>1e-5);
+    if(poly.length<3) {collapsed++;continue;}
+    const paint=width?'fill="#f3f8f6"':'fill="none" stroke="#10424c" stroke-width=".28"';
+    if(curved) {
+      const path=midpointPath(poly,style,pull,frame,guides);
+      markup+='<path d="'+path.d+'" '+paint+'/>';
+      overlay+=path.overlay;
+    } else {
+      markup+='<polygon points="'+poly.map(point).join(' ')+'" '+paint+'/>';
+      if(!width) markup+='<circle cx="'+x+'" cy="'+(60-y)+'" r=".56" fill="#cc502b"/>';
+    }
   }
-  const rim=width?border:.14;
-  const markup='<rect width="100" height="60" fill="#f3f8f6" stroke="#10424c" stroke-width="'+
-    (2*rim)+'"/><path d="'+lines+'" fill="none" stroke="#10424c" stroke-linecap="round" stroke-width="'+
-    (width||.28)+'"/>'+dots;
-  return {markup,collapsed:0};
-}
-
-export function diagram(opts) {
-  const {count, variation, seed, width, border}=opts;
-  const sites = sample(count, variation, seed);
-  if (opts.style && opts.style!=='straight' && opts.bend>0) return curvedDiagram(sites,opts);
-  const edge = width ? border : 0;
-  let markup = '<rect width="100" height="60" fill="#10424c"/>';
-  let collapsed = 0;
-  for (const [i,[x,y]] of sites.entries()) {
-    let poly = [[edge,edge],[100-edge,edge],[100-edge,60-edge],[edge,60-edge]];
-    for (const [j,[a,b]] of sites.entries()) {
-      if (i !== j) poly = clip(poly, x, y, a, b, width/2);
-      if (poly.length < 3) break;
-    }
-    if (poly.length < 3) {
-      collapsed++;
-      continue;
-    }
-    const coords = poly.map(([u,v]) => u.toFixed(4)+','+(60-v).toFixed(4)).join(' ');
-    const style = width ? 'fill="#f3f8f6"' : 'fill="#f3f8f6" stroke="#10424c" stroke-width=".28"';
-    markup += '<polygon points="'+coords+'" '+style+'/>';
-    if (!width) markup += '<circle cx="'+x+'" cy="'+(60-y)+'" r=".56" fill="#cc502b"/>';
-  }
-  return {markup, collapsed};
+  return {markup:markup+overlay,collapsed};
 }

@@ -122,3 +122,4 @@ footer {color:var(--muted);font-size:.92rem}
 
 label[for=edgeStyle],.adjust {margin-top:16px}
 #edgeStyle {font:inherit;font-weight:500;cursor:pointer;color:var(--deep);padding:6px 12px;border:1px solid #adc1c2;border-radius:6px;background:var(--paper)}
+label[for=guides] {justify-content:flex-start}

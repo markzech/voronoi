@@ -16,6 +16,7 @@ function model(id) {
 for (const id of ['sleeve','fold']) el(id).onclick = () => model(id);
 
 let seed = 42;
+let pulls = {spline:80,bezier:60};
 let lattice = true;
 function draw() {
   const count = +el('count').value;
@@ -27,23 +28,28 @@ function draw() {
   el('pct').textContent = variation+'%';
   el('seed').textContent = seed;
   const style = el('edgeStyle').value;
-  const curves={style};
-  for (const id of ['bend','waveMix','endSlope','handleLength','handleBias']) {
-    curves[id]=+el(id).value;
-    el(id+'Value').textContent=curves[id]+'%';
-    el(id+'Group').hidden=style==='straight' ||
-      (id!=='bend' && id.startsWith('handle')!==(style==='bezier'));
+  const curved=style!=='straight';
+  const guides=curved && el('guides').checked;
+  el('curveControls').hidden=!curved;
+  if(curved) {
+    el('pullLabel').textContent=style==='spline'?'Spline pull':'Bézier pull';
+    el('pull').value=pulls[style];
+    el('pullValue').textContent=pulls[style]+'%';
   }
-  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border,...curves});
+  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border,style,pull:pulls[style],guides});
   el('pattern').innerHTML = markup;
   el('pattern').setAttribute('aria-label', style+' edges, '+count+' sites at '+variation+'% variation, '+(lattice?'2 mm ribs':'cell outlines'));
-  el('note').textContent = style!=='straight' && curves.bend ?
-    (lattice ? 'Illustrative 2 mm strokes. Check offsets and corner radii in Onshape.' : 'The dots mark the original sites. The curves keep the junctions in place.') : collapsed ? 'Some openings close at 2 mm. Try fewer cells or another seed.' :
+  el('note').textContent = collapsed ? 'Some openings close at 2 mm. Try fewer cells or another seed.' :
+    guides ? 'Dashed polygons show the guides. Dark dots mark side midpoints. Orange lines show the pull handles.' :
+    curved ? (lattice ? 'The openings follow the inset side midpoints. Ribs widen near junctions.' : 'Adjacent loops touch at their shared side midpoint.') :
     (lattice ? 'Illustration with 2 mm ribs. Fit corner radii in Onshape.' : 'The dots mark the seed points. Each cell surrounds its nearest point.');
 }
-el('controls').oninput = draw;
+el('controls').oninput = event => {
+  if(event.target.id==='pull') pulls[el('edgeStyle').value]=+el('pull').value;
+  draw();
+};
 el('lattice').onclick = () => {lattice=true; draw()};
 el('cells').onclick = () => {lattice=false; draw()};
-el('reset').onclick = () => {HTMLFormElement.prototype.reset.call(el('controls')); seed=42; lattice=true; draw()};
+el('reset').onclick = () => {HTMLFormElement.prototype.reset.call(el('controls')); seed=42; pulls={spline:80,bezier:60}; lattice=true; draw()};
 el('shuffle').onclick = () => {seed = seed%1000000+1; draw()};
 draw();
