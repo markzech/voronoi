@@ -13,6 +13,12 @@ Select connected faces on one body or a whole sheet. The feature makes a separat
 
 Both illustrations use seed 42, 50% variation, 2 mm ribs, a matching border and 65% maximised radii. Start with **Create solid** off to inspect the sheet, then use **3 mm symmetric** thickness. The reference cylinder should measure Ø63 mm outside and Ø57 mm inside. The images are renders of numerical examples.
 
+## Curved ribs
+
+The [Cell edges controls](cells.md#cell-edges) work in the developed layout. Folded panels share the curves across joins. Full cylinders and closed strips repeat the same bend direction and handle bias across the seam. Try the sleeve with **Bézier**, **8% Bend**, **35% Handle length** and **25% Handle bias**. Check the sheet before thickening.
+
+Full frustums and the freeform pilot use individual opening planes. On those surfaces each opening bows inward, so the ribs can widen between junctions. High **Wave mix** produces two inward lobes there. Check the local width and the border on the finished part. If regeneration fails, reduce Bend or use a smaller fixed radius.
+
 ## Choosing the faces
 
 | Geometry | Selection and limits |

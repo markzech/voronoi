@@ -11,6 +11,111 @@ const VOR_COUNT = { (unitless) : [1, 30, 150] } as IntegerBoundSpec;
 const VOR_VARIATION = { (unitless) : [0, 50, 100] } as IntegerBoundSpec;
 const VOR_SEED = { (unitless) : [1, 42, 1000000] } as IntegerBoundSpec;
 
+// The same controls are included here so each Feature Studio stands alone.
+export enum VorEdgeStyle
+{
+    annotation { "Name" : "Straight" }
+    STRAIGHT,
+    annotation { "Name" : "Spline" }
+    SPLINE,
+    annotation { "Name" : "Bézier" }
+    BEZIER
+}
+const VOR_BEND = { (unitless) : [0, 10, 25] } as RealBoundSpec;
+const VOR_WAVE = { (unitless) : [0, 20, 100] } as RealBoundSpec;
+const VOR_SLOPE = { (unitless) : [0, 100, 150] } as RealBoundSpec;
+const VOR_HANDLE = { (unitless) : [15, 33, 45] } as RealBoundSpec;
+const VOR_BIAS = { (unitless) : [-100, 0, 100] } as RealBoundSpec;
+
+function vorCurved(def is map) returns boolean
+{
+    return (def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER) && def.bend > 0;
+}
+
+// A and B are in millimetres. Limit the transverse slope so a side stays
+// in the fan between its endpoints and its site. Far extensions of a
+// bisector and tiny spans next to a wide rib need especially gentle bends.
+function vorSpan(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
+                 signValue is number, sense is number, def is map, localOnly is boolean)
+{
+    const chord = b - a;
+    const span = norm(chord);
+    const along = chord / span;
+    const normal = vector(-along[1], along[0]);
+    const height = abs(dot(site - a, normal));
+    const reach = max(abs(dot(site - a, along)), abs(dot(site - b, along)));
+    var fraction = def.bend / 100;
+    var slopeFactor = 1;
+    var curvatureFactor = 1;
+    if (def.edgeStyle == VorEdgeStyle.BEZIER)
+    {
+        const handle = def.handleLength / 100;
+        slopeFactor = (4 / 3) * (1 + abs(def.handleBias) / 100) / handle;
+        curvatureFactor = 12 * (1 + abs(def.handleBias) / 100) * (0.33 / handle)^2;
+    }
+    else
+    {
+        slopeFactor = 3.6 * (1 + def.waveMix / 100) * max(1, def.endSlope / 100);
+        curvatureFactor = 14 + 0.35 * def.waveMix + 0.4 * abs(def.endSlope - 100);
+    }
+    fraction = min(fraction, 0.78 * height / (slopeFactor * reach));
+    if (def.width != undefined)
+        fraction = min(fraction, 1.25 * span / (curvatureFactor * (def.width / millimeter)));
+    const lift = span * fraction * signValue;
+    if (abs(lift) < 0.0001 || span < 0.005)
+    {
+        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
+        return;
+    }
+    if (def.edgeStyle == VorEdgeStyle.BEZIER)
+    {
+        const advance = chord * (def.handleLength / 100);
+        const bias = sense * def.handleBias / 100;
+        const handle = normal * (4 * lift / 3);
+        const p = a + advance + handle * (1 + bias);
+        const q = b - advance + handle * (1 - bias);
+        skBezier(sk, label, { "points" : [a * millimeter, p * millimeter, q * millimeter, b * millimeter] });
+    }
+    else
+    {
+        // Local punches bend only inward. Blend to a double lobe there.
+        const mix = def.waveMix / 100;
+        var pts = [a * millimeter];
+        for (var k = 1; k < 4; k += 1)
+        {
+            const u = k / 4;
+            const wave = sin(360 * u * degree);
+            const y = (1 - mix) * sin(180 * u * degree) + mix * (localOnly ? abs(wave) : sense * wave);
+            pts = append(pts, (a + u * chord + normal * (lift * y)) * millimeter);
+        }
+        const slope = normal * (PI * lift * def.endSlope / 100);
+        const first = 1 - mix + 2 * mix * (localOnly ? 1 : sense);
+        const last = localOnly ? -first : mix - 1 + 2 * mix * sense;
+        skFitSpline(sk, label, { "points" : append(pts, b * millimeter),
+                    "parameters" : [0, 0.25, 0.5, 0.75, 1],
+                    "startDerivative" : (chord + first * slope) * millimeter,
+                    "endDerivative" : (chord + last * slope) * millimeter });
+    }
+}
+
+// Use the original site numbers, including on translated copies. Reversing
+// a pair reverses the normal, wave and handle bias together at a seam.
+function vorDivider(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
+                    i is number, j is number, def is map)
+{
+    if (!vorCurved(def))
+    {
+        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
+        return;
+    }
+    const p = i % def.count;
+    const q = j % def.count;
+    const sense = p < q ? 1 : -1;
+    const phase = sin((12.9898 * min(p, q) + 78.233 * max(p, q) + 1.713 * def.seed) * radian);
+    const weight = (phase < 0 ? -1 : 1) * (0.65 + 0.35 * abs(phase));
+    vorSpan(sk, label, a, b, site, sense * weight, sense, def, false);
+}
+
 // Park-Miller generator. Integer products remain exactly representable.
 function nextVorState(state is number) returns number
 {
@@ -92,9 +197,9 @@ function vorClip(poly is array, a is Vector, b is Vector, j is number) returns a
     return outPoly;
 }
 
-function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector)
+function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, def is map)
 {
-    const pad = norm(hi - lo) * 0.05;
+    const pad = norm(hi - lo) * (vorCurved(def) ? 0.005 : 0.05);
     const s = lo - vector(pad, pad);
     const t = hi + vector(pad, pad);
     const frame = [{ "p" : s, "owner" : -1 },
@@ -114,21 +219,79 @@ function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector)
         {
             // Emit each shared edge exactly once.
             if (node.owner > i && norm(node.p - prev) > 1e-5)
-                skLineSegment(sk, "e" ~ i ~ "_" ~ node.owner,
-                    { "start" : prev * millimeter, "end" : node.p * millimeter });
+                vorDivider(sk, "e" ~ i ~ "_" ~ node.owner, prev, node.p, sites[i], i, node.owner, def);
             prev = node.p;
         }
     }
 }
 
 // Rebuild the trimmed network using native sketch primitives.
-function vorSketch(context is Context, sketchId is Id, pl is Plane, edges is array)
+// A trim or offset of a spline need not be a polynomial cubic. Refit
+// splines in arc length or subdivide a cubic fit where its samples miss
+// by over 0.002 mm. All pieces share the exact sampled endpoints.
+function vorRefit(context is Context, sk is Sketch, label is string, pl is Plane, edge is Query, def is map)
+{
+    const cubic = def.edgeStyle == VorEdgeStyle.BEZIER;
+    var params = [];
+    for (var k = 0; k <= 24; k += 1)
+        params = append(params, k / 24);
+    const samples = evEdgeTangentLines(context, { "edge" : edge, "parameters" : params,
+                                                  "arcLengthParameterization" : !cubic });
+    var pts = [];
+    for (var sample in samples)
+        pts = append(pts, worldToPlane(pl, sample.origin));
+    if (!cubic)
+    {
+        const yAxis = cross(pl.normal, pl.x);
+        const length = evLength(context, { "entities" : edge });
+        const first = samples[0].direction;
+        const last = samples[24].direction;
+        skFitSpline(sk, label, { "points" : pts, "parameters" : params,
+                   "startDerivative" : vector(dot(first, pl.x), dot(first, yAxis)) * length,
+                   "endDerivative" : vector(dot(last, pl.x), dot(last, yAxis)) * length });
+        return;
+    }
+    var startIndex = 0;
+    while (startIndex < 24)
+    {
+        var step = 24;
+        while (startIndex + step > 24)
+            step /= 2;
+        const a = pts[startIndex];
+        while (true)
+        {
+            const d = pts[startIndex + step];
+            const w = 27 * pts[startIndex + step / 3] - 8 * a - d;
+            const z = 27 * pts[startIndex + 2 * step / 3] - a - 8 * d;
+            const b = (2 * w - z) / 18;
+            const c = (2 * z - w) / 18;
+            var fits = true;
+            for (var k = 1; k < step; k += 1)
+            {
+                const u = k / step;
+                const v = 1 - u;
+                const estimate = v^3 * a + 3 * v^2 * u * b + 3 * v * u^2 * c + u^3 * d;
+                if (norm(estimate - pts[startIndex + k]) > 0.002 * millimeter)
+                    fits = false;
+            }
+            if (fits || step <= 3)
+            {
+                skBezier(sk, label ~ "_" ~ startIndex, { "points" : [a, b, c, d] });
+                startIndex += step;
+                break;
+            }
+            step /= 2;
+        }
+    }
+}
+
+function vorSketch(context is Context, sketchId is Id, pl is Plane, edges is array, def is map)
 {
     const sk = newSketchOnPlane(context, sketchId, { "sketchPlane" : pl });
     var k = 0;
     for (var edge in edges)
     {
-        const curve = evCurveDefinition(context, { "edge" : edge });
+        const curve = evCurveDefinition(context, { "edge" : edge, "returnBSplinesAsOther" : true });
         const samples = evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 0.5, 1] });
         const a = worldToPlane(pl, samples[0].origin);
         const b = worldToPlane(pl, samples[2].origin);
@@ -142,6 +305,8 @@ function vorSketch(context is Context, sketchId is Id, pl is Plane, edges is arr
             else
                 skArc(sk, label, { "start" : a, "mid" : worldToPlane(pl, samples[1].origin), "end" : b });
         }
+        else if (vorCurved(def))
+            vorRefit(context, sk, label, pl, edge, def);
         else
             throw regenError("Enable surface output to preserve this boundary curve.", ["surfaceOutput"]);
         k += 1;
@@ -165,6 +330,29 @@ export const voronoiCells = defineFeature(function(context is Context, id is Id,
         annotation { "Name" : "Random seed" }
         isInteger(definition.seed, VOR_SEED);
 
+        annotation { "Name" : "Cell edges", "Default" : VorEdgeStyle.STRAIGHT }
+        definition.edgeStyle is VorEdgeStyle;
+        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
+        {
+            annotation { "Name" : "Bend (%)", "Description" : "Target bend relative to the span. Short and crowded edges are limited locally. Zero restores straight dividers." }
+            isReal(definition.bend, VOR_BEND);
+            if (definition.edgeStyle == VorEdgeStyle.SPLINE)
+            {
+                annotation { "Name" : "Wave mix (%)", "Description" : "Blend a single bow into an S-shaped wave." }
+                isReal(definition.waveMix, VOR_WAVE);
+                annotation { "Name" : "End slope (%)", "Description" : "Zero aligns the end tangents with the chord. 100 follows the wave." }
+                isReal(definition.endSlope, VOR_SLOPE);
+            }
+            else
+            {
+                annotation { "Name" : "Handle length (%)", "Description" : "Distance of both control points along the chord, measured from their respective ends." }
+                isReal(definition.handleLength, VOR_HANDLE);
+                annotation { "Name" : "Handle bias (%)", "Description" : "Shift the bow toward one end. Zero gives balanced handles." }
+                isReal(definition.handleBias, VOR_BIAS);
+            }
+        }
+
+
         annotation { "Name" : "Surface output", "Default" : false, "Description" : "Keep the split surface for holes, splines or elliptical edges." }
         definition.surfaceOutput is boolean;
     }
@@ -184,11 +372,12 @@ export const voronoiCells = defineFeature(function(context is Context, id is Id,
             const sites = vorSites(context, definition, pl, lo, hi);
             const toolId = id + "bisectors";
             const sk = newSketchOnPlane(context, toolId, { "sketchPlane" : pl });
-            vorTools(sk, sites, lo, hi);
+            vorTools(sk, sites, lo, hi, definition);
             skSolve(sk);
             opSplitFace(context, id + "trim", {
                         "faceTargets" : faces,
-                        "edgeTools" : qCreatedBy(toolId, EntityType.EDGE),
+                        // Bézier control polygons must never split the sheet.
+                        "edgeTools" : qConstructionFilter(qCreatedBy(toolId, EntityType.EDGE), ConstructionObject.NO),
                         "extendToCompletion" : false });
             opDeleteBodies(context, id + "clearTools", { "entities" : qCreatedBy(toolId, EntityType.BODY) });
         }
@@ -200,7 +389,7 @@ export const voronoiCells = defineFeature(function(context is Context, id is Id,
         if (!definition.surfaceOutput)
         {
             const outputId = id + "profiles";
-            vorSketch(context, outputId, pl, evaluateQuery(context, qOwnedByBody(sheet, EntityType.EDGE)));
+            vorSketch(context, outputId, pl, evaluateQuery(context, qOwnedByBody(sheet, EntityType.EDGE)), definition);
             if (size(evaluateQuery(context, qSketchRegion(outputId))) != total)
                 throw regenError("Profile count differs from the trimmed surface. Enable surface output for holes or try another seed.", ["surfaceOutput", "seed"]);
             opDeleteBodies(context, id + "clearSheet", { "entities" : sheet });

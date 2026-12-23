@@ -20,6 +20,111 @@ const VOR_COUNT = { (unitless) : [1, 30, 150] } as IntegerBoundSpec;
 const VOR_VARIATION = { (unitless) : [0, 50, 100] } as IntegerBoundSpec;
 const VOR_SEED = { (unitless) : [1, 42, 1000000] } as IntegerBoundSpec;
 
+// The same controls are included here so each Feature Studio stands alone.
+export enum VorEdgeStyle
+{
+    annotation { "Name" : "Straight" }
+    STRAIGHT,
+    annotation { "Name" : "Spline" }
+    SPLINE,
+    annotation { "Name" : "Bézier" }
+    BEZIER
+}
+const VOR_BEND = { (unitless) : [0, 10, 25] } as RealBoundSpec;
+const VOR_WAVE = { (unitless) : [0, 20, 100] } as RealBoundSpec;
+const VOR_SLOPE = { (unitless) : [0, 100, 150] } as RealBoundSpec;
+const VOR_HANDLE = { (unitless) : [15, 33, 45] } as RealBoundSpec;
+const VOR_BIAS = { (unitless) : [-100, 0, 100] } as RealBoundSpec;
+
+function vorCurved(def is map) returns boolean
+{
+    return (def.edgeStyle == VorEdgeStyle.SPLINE || def.edgeStyle == VorEdgeStyle.BEZIER) && def.bend > 0;
+}
+
+// A and B are in millimetres. Limit the transverse slope so a side stays
+// in the fan between its endpoints and its site. Far extensions of a
+// bisector and tiny spans next to a wide rib need especially gentle bends.
+function vorSpan(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
+                 signValue is number, sense is number, def is map, localOnly is boolean)
+{
+    const chord = b - a;
+    const span = norm(chord);
+    const along = chord / span;
+    const normal = vector(-along[1], along[0]);
+    const height = abs(dot(site - a, normal));
+    const reach = max(abs(dot(site - a, along)), abs(dot(site - b, along)));
+    var fraction = def.bend / 100;
+    var slopeFactor = 1;
+    var curvatureFactor = 1;
+    if (def.edgeStyle == VorEdgeStyle.BEZIER)
+    {
+        const handle = def.handleLength / 100;
+        slopeFactor = (4 / 3) * (1 + abs(def.handleBias) / 100) / handle;
+        curvatureFactor = 12 * (1 + abs(def.handleBias) / 100) * (0.33 / handle)^2;
+    }
+    else
+    {
+        slopeFactor = 3.6 * (1 + def.waveMix / 100) * max(1, def.endSlope / 100);
+        curvatureFactor = 14 + 0.35 * def.waveMix + 0.4 * abs(def.endSlope - 100);
+    }
+    fraction = min(fraction, 0.78 * height / (slopeFactor * reach));
+    if (def.width != undefined)
+        fraction = min(fraction, 1.25 * span / (curvatureFactor * (def.width / millimeter)));
+    const lift = span * fraction * signValue;
+    if (abs(lift) < 0.0001 || span < 0.005)
+    {
+        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
+        return;
+    }
+    if (def.edgeStyle == VorEdgeStyle.BEZIER)
+    {
+        const advance = chord * (def.handleLength / 100);
+        const bias = sense * def.handleBias / 100;
+        const handle = normal * (4 * lift / 3);
+        const p = a + advance + handle * (1 + bias);
+        const q = b - advance + handle * (1 - bias);
+        skBezier(sk, label, { "points" : [a * millimeter, p * millimeter, q * millimeter, b * millimeter] });
+    }
+    else
+    {
+        // Local punches bend only inward. Blend to a double lobe there.
+        const mix = def.waveMix / 100;
+        var pts = [a * millimeter];
+        for (var k = 1; k < 4; k += 1)
+        {
+            const u = k / 4;
+            const wave = sin(360 * u * degree);
+            const y = (1 - mix) * sin(180 * u * degree) + mix * (localOnly ? abs(wave) : sense * wave);
+            pts = append(pts, (a + u * chord + normal * (lift * y)) * millimeter);
+        }
+        const slope = normal * (PI * lift * def.endSlope / 100);
+        const first = 1 - mix + 2 * mix * (localOnly ? 1 : sense);
+        const last = localOnly ? -first : mix - 1 + 2 * mix * sense;
+        skFitSpline(sk, label, { "points" : append(pts, b * millimeter),
+                    "parameters" : [0, 0.25, 0.5, 0.75, 1],
+                    "startDerivative" : (chord + first * slope) * millimeter,
+                    "endDerivative" : (chord + last * slope) * millimeter });
+    }
+}
+
+// Use the original site numbers, including on translated copies. Reversing
+// a pair reverses the normal, wave and handle bias together at a seam.
+function vorDivider(sk is Sketch, label is string, a is Vector, b is Vector, site is Vector,
+                    i is number, j is number, def is map)
+{
+    if (!vorCurved(def))
+    {
+        skLineSegment(sk, label, { "start" : a * millimeter, "end" : b * millimeter });
+        return;
+    }
+    const p = i % def.count;
+    const q = j % def.count;
+    const sense = p < q ? 1 : -1;
+    const phase = sin((12.9898 * min(p, q) + 78.233 * max(p, q) + 1.713 * def.seed) * radian);
+    const weight = (phase < 0 ? -1 : 1) * (0.65 + 0.35 * abs(phase));
+    vorSpan(sk, label, a, b, site, sense * weight, sense, def, false);
+}
+
 // Park-Miller generator. Integer products remain exactly representable.
 function nextVorState(state is number) returns number
 {
@@ -103,9 +208,9 @@ function vorClip(poly is array, a is Vector, b is Vector, j is number) returns a
     return outPoly;
 }
 
-function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, originals is number)
+function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, originals is number, def is map)
 {
-    const pad = norm(hi - lo) * 0.05;
+    const pad = norm(hi - lo) * (vorCurved(def) ? 0.005 : 0.05);
     const s = lo - vector(pad, pad);
     const t = hi + vector(pad, pad);
     const frame = [{ "p" : s, "owner" : -1 },
@@ -125,8 +230,7 @@ function vorTools(sk is Sketch, sites is array, lo is Vector, hi is Vector, orig
         {
             // Emit each shared edge exactly once.
             if (node.owner > i && (node.owner % originals) != (i % originals) && norm(node.p - prev) > 1e-5)
-                skLineSegment(sk, "e" ~ i ~ "_" ~ node.owner,
-                    { "start" : prev * millimeter, "end" : node.p * millimeter });
+                vorDivider(sk, "e" ~ i ~ "_" ~ node.owner, prev, node.p, sites[i], i, node.owner, def);
             prev = node.p;
         }
     }
@@ -141,7 +245,7 @@ function latticePlanes(context is Context, face is Query, pl is Plane) returns a
     var lines = [];
     for (var edge in evaluateQuery(context, qAdjacent(face, AdjacencyType.EDGE, EntityType.EDGE)))
     {
-        const curve = evCurveDefinition(context, { "edge" : edge });
+        const curve = evCurveDefinition(context, { "edge" : edge, "returnBSplinesAsOther" : true });
         if (!(curve is Line))
             return [];
         const pair = evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 1] });
@@ -498,7 +602,7 @@ function boundaryTravel(joint is map, r is number) returns array
 function boundaryLimit(joints is array, lengths is array, values is array, active is array, stepMM is number) returns number
 {
     var used = [];
-    for (var len in lengths)
+    for (var k = 0; k < size(lengths); k += 1)
         used = append(used, 0);
     for (var i = 0; i < size(joints); i += 1)
     {
@@ -776,11 +880,63 @@ function svRoundCutter(context is Context, subId is Id, tool is Query, pl is Pla
             }
             catch
             {
-                throw regenError("Inside radius does not fit a boundary cell. Reduce it or change the seed.", ["radius", "seed"]);
+                if (!vorCurved(def))
+                    throw regenError("Inside radius does not fit a boundary cell. Reduce it or change the seed.", ["radius", "seed"]);
+                // A combined fillet can fail when short spline edges meet.
+                // Retry separately, retaining the requested fixed radius.
+                var origins = [];
+                for (var corner in corners)
+                    origins = append(origins, evEdgeTangentLine(context, { "edge" : corner, "parameter" : 0.5 }).origin);
+                try
+                {
+                    for (var k = 0; k < size(origins); k += 1)
+                    {
+                        const joint = qContainsPoint(qParallelEdges(qOwnedByBody(tool, EntityType.EDGE), pl.normal), origins[k]);
+                        if (size(evaluateQuery(context, joint)) != 1)
+                            throw regenError("Corner consumed.");
+                        opFillet(context, subId + ("single" ~ k), { "entities" : joint,
+                                    "radius" : def.radius, "tangentPropagation" : false });
+                    }
+                }
+                catch
+                {
+                    throw regenError("A curved corner cannot take this radius. Reduce it or use Maximise radii.", ["radius", "maximiseRadii"]);
+                }
             }
         }
     }
     return { "tool" : tool, "adjusted" : adjusted };
+}
+
+// Some spline walls fail when the kernel tries to offset and merge all
+// adjoining faces at once. Instead thicken the sides inward and cut away that band.
+// Keep the full requested inset or fail the feature, never thin one rib.
+function vorInset(context is Context, opId is Id, walls is Query, amount is ValueWithUnits, def is map)
+{
+    if (!vorCurved(def))
+    {
+        opOffsetFace(context, opId, { "moveFaces" : walls, "offsetDistance" : -amount });
+        return;
+    }
+    var done = false;
+    try silent
+    {
+        opOffsetFace(context, opId + "direct", { "moveFaces" : walls, "offsetDistance" : -amount });
+        done = true;
+    }
+    if (!done)
+    {
+        const owner = qUnion(evaluateQuery(context, qOwnerBody(walls)));
+        const bandId = opId + "band";
+        opThicken(context, bandId, { "entities" : walls, "thickness1" : 0 * millimeter,
+                    "thickness2" : amount, "keepTools" : true });
+        opBoolean(context, opId + "removeBand", { "targets" : owner,
+                    "tools" : qCreatedBy(bandId, EntityType.BODY),
+                    "operationType" : BooleanOperationType.SUBTRACTION });
+        if (size(evaluateQuery(context, owner)) != 1 ||
+            !isQueryEmpty(context, qSubtraction(qCreatedBy(opId + "removeBand", EntityType.BODY), owner)))
+            throw regenError("An offset split the opening.", ["width", "bend"]);
+    }
 }
 
 function latticeCutter(context is Context, subId is Id, face is Query, pl is Plane,
@@ -797,7 +953,7 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
     try
     {
         if (inset == half || isQueryEmpty(context, rimEdges))
-            opOffsetFace(context, subId + "inset", { "moveFaces" : walls, "offsetDistance" : -half });
+            vorInset(context, subId + "inset", walls, half, def);
         else
         {
             const rimWalls = qIntersection([walls, rimHistory]);
@@ -805,13 +961,15 @@ function latticeCutter(context is Context, subId is Id, face is Query, pl is Pla
                 throw regenError("Could not identify perimeter.");
             const innerWalls = qSubtraction(walls, rimWalls);
             if (!isQueryEmpty(context, innerWalls))
-                opOffsetFace(context, subId + "rib", { "moveFaces" : innerWalls, "offsetDistance" : -half });
+                vorInset(context, subId + "rib", innerWalls, half, def);
             if (!isQueryEmpty(context, rimWalls))
-                opOffsetFace(context, subId + "rim", { "moveFaces" : rimWalls, "offsetDistance" : -inset });
+                vorInset(context, subId + "rim", rimWalls, inset, def);
         }
     }
     catch
     {
+        if (vorCurved(def))
+            throw regenError("Cannot offset a curved opening. Reduce bend, rib width or border.", ["bend", "width", "customBorder"]);
         throw regenError("A boundary opening cannot be inset. Reduce the border or rib width.", ["width", "customBorder"]);
     }
     return svRoundCutter(context,subId,tool,pl,def,true);
@@ -1073,7 +1231,7 @@ function svPanelCharts(context is Context, faces is array, root is number, angle
     const src = plane(base.origin,base.normal,normalize(cross(up,base.normal)));
     const dest = plane(vector(0,0,0)*millimeter,vector(0,0,1),vector(cos(angle),sin(angle),0));
     var charts = [];
-    for (var face in faces)
+    for (var k = 0; k < size(faces); k += 1)
         charts = append(charts, {});
     charts[root] = { "face" : faces[root], "src" : src, "flat" : dest };
     var translation = undefined;
@@ -1334,7 +1492,9 @@ function svCutters(context is Context, id is Id, definition is map, sites is arr
         {
             // Use an oversized sheet so that corner arcs at its boundary
             // cannot form a rim at the real outline. Keep the original sites.
-            const pad = (definition.width + 2 * definition.radius) / millimeter + norm(hi - lo);
+            const pad = (definition.width + 2 * definition.radius) / millimeter +
+                        (vorCurved(definition) ? 0.5 * sqrt(evArea(context, { "entities" : definition.region }) /
+                         (millimeter * millimeter * size(sites))) : norm(hi - lo));
             lo -= vector(pad, pad);
             hi += vector(pad, pad);
             const frameId = id + "extendedFrame";
@@ -1373,11 +1533,12 @@ function svCutters(context is Context, id is Id, definition is map, sites is arr
         {
             const toolId = id + "bisectors";
             const sk = newSketchOnPlane(context, toolId, { "sketchPlane" : pl });
-            vorTools(sk, sites, lo, hi, definition.count);
+            vorTools(sk, sites, lo, hi, definition.count, definition);
             skSolve(sk);
             opSplitFace(context, id + "trim", {
                         "faceTargets" : faces,
-                        "edgeTools" : qCreatedBy(toolId, EntityType.EDGE),
+                        // Bézier control polygons must never split the sheet.
+                        "edgeTools" : qConstructionFilter(qCreatedBy(toolId, EntityType.EDGE), ConstructionObject.NO),
                         "extendToCompletion" : false });
             opDeleteBodies(context, id + "clearTools", { "entities" : qCreatedBy(toolId, EntityType.BODY) });
         }
@@ -1464,7 +1625,7 @@ function svDevelop(context is Context, id is Id, def is map, sheet is Query, sup
     }
     // A flat rectangle (even across a fold) can use analytic supports.
     // The clipping mask still determines the final shape of each panel.
-    if (layout.rectangular && def.rim > 0*meter && (def.period == 0 || atlas.strip == true))
+    if (!vorCurved(def) && layout.rectangular && def.rim > 0*meter && (def.period == 0 || atlas.strip == true))
     {
         const profileId = id+"analytic";
         const profiles = svRectProfiles(context,profileId,def,layout.lo,layout.hi,central);
@@ -1634,11 +1795,33 @@ function svConePoly(sites is array, i is number, period is number, inner is numb
                 if (norm(last+f*d)<outer+1e-5 && max(norm(last),norm(node.p))>inner-1e-5)
                     throw regenError("Conical cell " ~ (i+1) ~ " spans too much of the circumference. Use more cells, less variation or a larger small end.",["count","variation"]);
             }
-            pts = append(pts,node.p);
+            pts = append(pts,node);
         }
         last = node.p;
     }
     return pts;
+}
+
+// A cone's individual sector and a freeform tangent plane have no single
+// common XY chart. Bow the inset polygon into its own fan on those routes.
+function svOrganicLoop(sk is Sketch, pts is array, def is map)
+{
+    var center = vector(0, 0);
+    for (var pt in pts)
+        center += pt.p / size(pts);
+    for (var k = 0; k < size(pts); k += 1)
+    {
+        const a = pts[k].p;
+        const nextNode = pts[(k + 1) % size(pts)];
+        const b = nextNode.p;
+        if (norm(a - b) <= 1e-5)
+            continue;
+        // Never bend the clipping frame or the physical rim inward.
+        if (nextNode.owner < 0 || !vorCurved(def))
+            skLineSegment(sk, "s" ~ k, { "start" : a * millimeter, "end" : b * millimeter });
+        else
+            vorSpan(sk, "side" ~ k, a, b, center, 1, 1, def, true);
+    }
 }
 
 function svConePunch(context is Context, id is Id, def is map, con is Cone, band is map,
@@ -1649,8 +1832,7 @@ function svConePunch(context is Context, id is Id, def is map, con is Cone, band
     if (size(pts)<3)
         throw regenError("Conical cell " ~ (i+1) ~ " collapsed. Reduce rib width.",["width"]);
     const sk = newSketchOnPlane(context,id+"poly",{"sketchPlane":pl});
-    for (var k = 0; k < size(pts); k += 1)
-        skLineSegment(sk,"s" ~ k,{"start":pts[k]*millimeter,"end":pts[(k+1)%size(pts)]*millimeter});
+    svOrganicLoop(sk,pts,def);
     skSolve(sk);
     const slab = latticeExtrude(context,id+"slab",qSketchRegion(id+"poly"),pl,1*millimeter);
     svDrop(context,id+"cleanSketch",svBodies(id+"poly"));
@@ -2435,7 +2617,10 @@ function svContour(loop is array, band is map, def is map) returns map
         const samples = svSideSamples(loop,i,count,f,band,loop[i].tag<0 ? clearance : halfWidth);
         const sides = svSupports(samples,min(0.035,halfWidth/15));
         for (var ln in sides)
+        {
+            ln.outerSide = loop[i].tag < 0;
             planes = append(planes,ln);
+        }
     }
     if (size(planes)<3)
         throw regenError("A cell has too few independent sides. Increase cell count or adjust the seed.",["count","seed"]);
@@ -2498,7 +2683,7 @@ function svCompare(one is array, two is array, band is map) returns number
     }
     return worst;
 }
-function svCheckProfile(profile is map, index is number)
+function svCheckProfile(profile is map, index is number) returns array
 {
     const lo = profile.lo;
     const hi = profile.hi;
@@ -2506,13 +2691,17 @@ function svCheckProfile(profile is map, index is number)
                 {"p":hi,"owner":-1},{"p":vector(lo[0],hi[1]),"owner":-1}];
     for (var ln in profile.planes)
     {
-        poly = vorClip(poly,ln.p-ln.n,ln.p+ln.n,0);
+        poly = vorClip(poly,ln.p-ln.n,ln.p+ln.n,ln.outerSide ? 1 : 0);
         if (size(poly)<3)
             throw regenError("Curved cell " ~ (index+1) ~ " collapsed. Reduce the width or border.",["width","customBorder"]);
     }
     for (var pt in poly)
         if (pt.owner<0)
             throw regenError("Unbounded opening in curved cell " ~ (index+1) ~ ". Increase the cell count or change the seed.",["count","seed"]);
+    var pts = [];
+    for (var node in poly)
+        pts = append(pts, { "p" : node.p, "owner" : node.owner == 1 ? -1 : 0 });
+    return pts;
 }
 
 function svPilot(context is Context, id is Id, def is map, sheet is Query, faces is array,
@@ -2570,18 +2759,23 @@ function svPilot(context is Context, id is Id, def is map, sheet is Query, faces
     {
         const loop = svTrace(segments[i],i);
         const profile = svContour(loop,band,def);
-        svCheckProfile(profile,i);
+        const pts = svCheckProfile(profile,i);
         const f = profile.f;
         const opId = id+("cell" ~ i);
         const pl = plane((f.o+profile.low*f.z)*millimeter,f.z,f.x);
         const sk = newSketchOnPlane(context,opId+"shape",{"sketchPlane":pl});
-        latticeOpening(sk,"free" ~ (i+1),profile.planes,profile.lo,profile.hi,0,0,
+        if (vorCurved(def))
+            svOrganicLoop(sk,pts,def);
+        else
+            latticeOpening(sk,"free" ~ (i+1),profile.planes,profile.lo,profile.hi,0,0,
                        def.radius/millimeter,def.autoScale,false);
         skSolve(sk);
         const opening = qSketchRegion(opId+"shape");
         if (size(evaluateQuery(context,opening))!=1)
             throw regenError("The opening profile failed in curved cell " ~ (i+1) ~ ". Reduce radius or width.",["width","maximiseRadii"]);
         const body = latticeExtrude(context,opId+"punch",opening,pl,(profile.high-profile.low)*millimeter);
+        if (vorCurved(def))
+            svRoundCutter(context,opId+"round",body,pl,def,false);
         punches = append(punches,body);
         svDrop(context,opId+"cleanup",svBodies(opId+"shape"));
     }
@@ -2648,6 +2842,29 @@ export const surfaceVoronoi = defineFeature(function(context is Context, id is I
 
         annotation { "Name" : "Random seed" }
         isInteger(definition.seed, VOR_SEED);
+
+        annotation { "Name" : "Cell edges", "Default" : VorEdgeStyle.STRAIGHT }
+        definition.edgeStyle is VorEdgeStyle;
+        if (definition.edgeStyle != VorEdgeStyle.STRAIGHT)
+        {
+            annotation { "Name" : "Bend (%)", "Description" : "Target bend relative to the span. Short and crowded edges are limited locally. Zero restores straight dividers." }
+            isReal(definition.bend, VOR_BEND);
+            if (definition.edgeStyle == VorEdgeStyle.SPLINE)
+            {
+                annotation { "Name" : "Wave mix (%)", "Description" : "Blend a single bow into an S-shaped wave." }
+                isReal(definition.waveMix, VOR_WAVE);
+                annotation { "Name" : "End slope (%)", "Description" : "Zero aligns the end tangents with the chord. 100 follows the wave." }
+                isReal(definition.endSlope, VOR_SLOPE);
+            }
+            else
+            {
+                annotation { "Name" : "Handle length (%)", "Description" : "Distance of both control points along the chord, measured from their respective ends." }
+                isReal(definition.handleLength, VOR_HANDLE);
+                annotation { "Name" : "Handle bias (%)", "Description" : "Shift the bow toward one end. Zero gives balanced handles." }
+                isReal(definition.handleBias, VOR_BIAS);
+            }
+        }
+
 
 
         annotation { "Name" : "Rib width", "Description" : "Full width between openings. The border follows this width by default." }
@@ -2746,7 +2963,7 @@ export const surfaceVoronoi = defineFeature(function(context is Context, id is I
             const fullArea = circumference*height;
             // Do not fill trimmed windows. Use the actual face mask whenever
             // the selected area does not account for the complete band.
-            if (abs(originalArea-fullArea) < 1e-9*fullArea && definition.rim > 0*meter && definition.count > 1)
+            if (!vorCurved(definition) && abs(originalArea-fullArea) < 1e-9*fullArea && definition.rim > 0*meter && definition.count > 1)
             {
                 const lo = vector(0,bounds.minCorner[2]/millimeter);
                 const hi = vector(circumference/millimeter,bounds.maxCorner[2]/millimeter);

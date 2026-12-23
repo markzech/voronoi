@@ -26,10 +26,19 @@ function draw() {
   el('num').textContent = count;
   el('pct').textContent = variation+'%';
   el('seed').textContent = seed;
-  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border});
+  const style = el('edgeStyle').value;
+  const curves={style};
+  for (const id of ['bend','waveMix','endSlope','handleLength','handleBias']) {
+    curves[id]=+el(id).value;
+    el(id+'Value').textContent=curves[id]+'%';
+    el(id+'Group').hidden=style==='straight' ||
+      (id!=='bend' && id.startsWith('handle')!==(style==='bezier'));
+  }
+  const {markup, collapsed} = diagram({count,variation,seed,width:lattice?2:0,border,...curves});
   el('pattern').innerHTML = markup;
-  el('pattern').setAttribute('aria-label', count+' sites at '+variation+'% variation, '+(lattice?'2 mm ribs':'cell outlines'));
-  el('note').textContent = collapsed ? 'Some openings close at 2 mm. Try fewer cells or another seed.' :
+  el('pattern').setAttribute('aria-label', style+' edges, '+count+' sites at '+variation+'% variation, '+(lattice?'2 mm ribs':'cell outlines'));
+  el('note').textContent = style!=='straight' && curves.bend ?
+    (lattice ? 'Illustrative 2 mm strokes. Check offsets and corner radii in Onshape.' : 'The dots mark the original sites. The curves keep the junctions in place.') : collapsed ? 'Some openings close at 2 mm. Try fewer cells or another seed.' :
     (lattice ? 'Illustration with 2 mm ribs. Fit corner radii in Onshape.' : 'The dots mark the seed points. Each cell surrounds its nearest point.');
 }
 el('controls').oninput = draw;

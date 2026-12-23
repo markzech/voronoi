@@ -39,7 +39,7 @@
       <div>
         <p class="label">Planar preview</p>
         <h2>Try a pattern</h2>
-        <p>Move the sliders to change the spacing. Keep the seed to repeat the layout.</p>
+        <p>Switch between straight, spline and Bézier edges. Keep the seed to compare the same layout.</p>
         <form id="controls">
           <div class="toggle" role="group" aria-label="Pattern type">
             <button type="button" id="cells" aria-pressed="false">Cells</button>
@@ -49,6 +49,29 @@
           <input type="range" id="count" min="2" max="100" value="30">
           <label for="variation">Cell size variation <output for="variation" id="pct">50%</output></label>
           <input type="range" id="variation" min="0" max="100" value="50">
+          <label for="edgeStyle">Cell edges
+            <select id="edgeStyle"><option value="straight">Straight</option><option value="spline">Spline</option><option value="bezier">Bézier</option></select>
+          </label>
+          <div id="bendGroup" class="adjust" hidden>
+            <label for="bend">Bend <output for="bend" id="bendValue">10%</output></label>
+            <input type="range" id="bend" min="0" max="25" value="10">
+          </div>
+          <div id="waveMixGroup" class="adjust" hidden>
+            <label for="waveMix">Wave mix <output for="waveMix" id="waveMixValue">20%</output></label>
+            <input type="range" id="waveMix" min="0" max="100" value="20">
+          </div>
+          <div id="endSlopeGroup" class="adjust" hidden>
+            <label for="endSlope">End slope <output for="endSlope" id="endSlopeValue">100%</output></label>
+            <input type="range" id="endSlope" min="0" max="150" value="100">
+          </div>
+          <div id="handleLengthGroup" class="adjust" hidden>
+            <label for="handleLength">Handle length <output for="handleLength" id="handleLengthValue">33%</output></label>
+            <input type="range" id="handleLength" min="15" max="45" value="33">
+          </div>
+          <div id="handleBiasGroup" class="adjust" hidden>
+            <label for="handleBias">Handle bias <output for="handleBias" id="handleBiasValue">0%</output></label>
+            <input type="range" id="handleBias" min="-100" max="100" value="0">
+          </div>
           <div class="rim"><label for="frame"><input id="frame" type="checkbox" checked> Include border</label><button class="under" type="button" id="reset">Reset</button></div>
         </form>
       </div>

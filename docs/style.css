@@ -119,3 +119,6 @@ footer {color:var(--muted);font-size:.92rem}
   footer.bar {flex-wrap:wrap;justify-content:center;gap:7px 18px;padding-block:20px}
 }
 @media (max-width:365px) {nav {gap:10px}.git {padding:4px}.actions {flex-wrap:wrap}}
+
+label[for=edgeStyle],.adjust {margin-top:16px}
+#edgeStyle {font:inherit;font-weight:500;cursor:pointer;color:var(--deep);padding:6px 12px;border:1px solid #adc1c2;border-radius:6px;background:var(--paper)}

@@ -17,6 +17,14 @@ Use a 100 × 60 mm rectangle and seed 42. Keep the original sketch hidden after 
 | Inside radius | 1 mm | 1 mm |
 | Create solid | Off, returns a sketch | On, 3 mm extrusion |
 
+## Curved ribs
+
+Choose [Cell edges](cells.md#cell-edges) after setting the seed. **Spline** with 12% Bend and 30% Wave mix makes flowing ribs. For a broad arch, try **Bézier** with 10% Bend and 40% Handle length.
+
+Both sides of the rib are offset from a shared curve. The corner radius controls still apply at the junctions. Curved walls use native offsets and fillets, which can take longer. If a tight bend fails, first lower **Bend** or **Wave mix**. For a failed fillet, reduce **Inside radius** or **Radius percentage**.
+
+Sketch output refits the offset curves. A single side may need several Bézier pieces. Use **Create solid** to retain the kernel offsets for manufacturing.
+
 ## Width, thickness and corners
 
 - **Rib width** is the full width between openings, measured away from junctions.
