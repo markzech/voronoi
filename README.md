@@ -9,7 +9,7 @@ Four standalone FeatureScripts turn a sketch, surface or solid into a repeatable
 | [Voronoi cells](src/Voronoi.fs) | One closed sketch region | Sketch profiles or a split surface | [Cells](guides/cells.md) |
 | [Voronoi lattice](src/Voronoi-Lattice.fs) | One closed sketch region | A ribbed sketch or extruded part | [Flat lattice](guides/lattice.md) |
 | [Surface Voronoi](src/Surface-Voronoi.fs) | Connected faces or a sheet | A continuous lattice sheet or solid | [Surfaces](guides/surfaces.md) |
-| [Voronoi Volume](src/Voronoi-Volume.fs) | Rectangular solid | Kelvin wireframe or solid with adjustable exterior reinforcement | [Volume](guides/volume.md) |
+| [Voronoi Volume](src/Voronoi-Volume.fs) | Rectangular solid | Random or Kelvin lattice with minimum cell size and exterior reinforcement | [Volume](guides/volume.md) |
 
 ## Install
 
