@@ -1,7 +1,11 @@
 FeatureScript 3149;
 import(path : "onshape/std/common.fs", version : "3149.0");
 
-// Voronoi Volume | Kelvin lattice in a rectangular solid
+// Voronoi Volume | Random or Kelvin lattice in a rectangular solid
+const SITE_COUNT = { (unitless) : [1, 12, 250] } as IntegerBoundSpec;
+const MIN_CELL = { (millimeter) : [0.01, 4, 10000] } as LengthBoundSpec;
+const CORE_SIZE = { (millimeter) : [0, 1, 10000] } as LengthBoundSpec;
+const SCATTER = { (unitless) : [0, 85, 100] } as IntegerBoundSpec;
 const CELL_SCALE = { (unitless) : [0.1, 1, 10] } as RealBoundSpec;
 const VARIATION = { (unitless) : [0, 0, 100] } as IntegerBoundSpec;
 const RANDOM_SEED = { (unitless) : [1, 42, 1000000] } as IntegerBoundSpec;
@@ -9,7 +13,7 @@ const VOLUME_PITCH = { (millimeter) : [0.1, 20, 10000] } as LengthBoundSpec;
 const MEMBER_DIAMETER = { (millimeter) : [0.01, 1.5, 1000] } as LengthBoundSpec;
 const REINFORCEMENT = { (unitless) : [1, 1, 5] } as RealBoundSpec;
 
-// All clipping math uses quarter-pitch units. A Kelvin cell has vertices
+// Kelvin clipping uses quarter-pitch units. A Kelvin cell has vertices
 // given by the signed permutations of (0,1,2). Build its 14 faces once.
 function kelvinFaces()
 {
@@ -184,6 +188,14 @@ function irregularCell(c, sites, half, radius)
     for (var planeData in sort(neighbors,function(a,b) { return a.limit-b.limit; }))
     {
         const n = planeData.n;
+        // Neighbours are distance-sorted. Once a bisector lies beyond
+        // every vertex, no more distant plane can change this cell.
+        var far2 = 0;
+        for (var face in faces)
+            for (var vertex in face)
+                far2 = max(far2,dot(vertex,vertex));
+        if (2*far2 < planeData.limit)
+            break;
         var axis = 0;
         for (var i in [1,2])
             if (abs(n[i]) > abs(n[axis]))
@@ -195,7 +207,70 @@ function irregularCell(c, sites, half, radius)
     return faces;
 }
 
-function network(half, variation, seed)
+// Random mode works in scaled coordinates. In physical space the plane
+// between sites separated by n has normal n/scale and offset dot(n,n)/2.
+// Thus this is the squared diameter of the largest sphere centred at
+// either site that stays on its side of that plane.
+function bisectorClearance2(n, scale)
+{
+    const normal = vector(n[0]/scale[0], n[1]/scale[1], n[2]/scale[2]);
+    const d2 = dot(n,n);
+    if (d2 == 0)
+        return 0;
+    return d2*d2/dot(normal,normal);
+}
+
+function randomSites(half, scale, minimum, count, seed, randomness)
+{
+    var extent = half;
+    for (var i = 0; i < 3; i += 1)
+    {
+        extent[i] -= minimum/(2*scale[i]);
+        if (extent[i] < 0)
+            throw regenError("The required cell diameter exceeds a box dimension. Reduce the minimum or the strut size.", ["minCell","diameter"]);
+    }
+    // Park-Miller generator. The extra initial step mixes nearby seeds.
+    var state = (seed*48271) % 2147483647;
+    var sites = [];
+    const samples = 1 + round((100-randomness)*0.07);
+    const threshold = minimum*minimum;
+    for (var j = 0; j < count; j += 1)
+    {
+        var best = undefined;
+        var score = -1;
+        var accepted = 0;
+        for (var attempt = 0; attempt < 300 && accepted < samples; attempt += 1)
+        {
+            var p = vector(0,0,0);
+            for (var i = 0; i < 3; i += 1)
+            {
+                state = (state*48271) % 2147483647;
+                p[i] = extent[i]*(state/1073741823.5-1);
+            }
+            var nearest = 1e30;
+            for (var q in sites)
+            {
+                nearest = min(nearest,bisectorClearance2(p-q,scale));
+                if (nearest < threshold)
+                    break;
+            }
+            if (nearest < threshold)
+                continue;
+            accepted += 1;
+            if (nearest > score)
+            {
+                best = p;
+                score = nearest;
+            }
+        }
+        if (best == undefined)
+            throw regenError("Placed " ~ j ~ " of " ~ count ~ " sites before reaching the sampling limit. Try fewer cells, a smaller minimum, less reinforcement or another seed.", ["cellCount","minCell"]);
+        sites = append(sites,best);
+    }
+    return sites;
+}
+
+function network(half, variation, seed, randomPoints)
 {
     const template = kelvinFaces();
     var lookup = {};
@@ -206,11 +281,13 @@ function network(half, variation, seed)
     var outer = 0;
     var frame = 0;
     const amplitude = variation / 100 * 1.4;
-    const sites = seedList(half, amplitude, seed);
+    const sites = randomPoints == undefined ? seedList(half, amplitude, seed) : randomPoints;
     for (var c in sites)
     {
         var faces = template;
-        if (variation > 0)
+        if (randomPoints != undefined)
+            faces = irregularCell(c, sites, half, 2*norm(half));
+        else if (variation > 0)
             faces = irregularCell(c, sites, half, sqrt(5)+amplitude+1e-6);
         else
             for (var i = 0; i < 3; i += 1)
@@ -298,20 +375,34 @@ function makeVolume(context, id, def)
     const dims = bounds.maxCorner - bounds.minCorner;
     if (abs(evVolume(context, { "entities" : def.target }) / (dims[0]*dims[1]*dims[2]) - 1) > 1e-7)
         throw regenError("Use a rectangular box without cuts or chamfers.", ["target"]);
-    const unit = def.pitch / 4;
+    const unit = def.randomMode ? millimeter : def.pitch / 4;
     const scale = vector(def.scaleX, def.scaleY, def.scaleZ);
     const half = vector(dims[0]/scale[0], dims[1]/scale[1], dims[2]/scale[2]) / (2*unit);
-    var estimate = 0;
-    for (var shift in [0,2])
+    var g;
+    var required = 0;
+    if (def.randomMode)
     {
-        var count = 1;
-        for (var h in half)
-            count *= ceil((h+2-1e-9-shift)/4) - ceil((-h-2+1e-9-shift)/4);
-        estimate += count;
+        // A junction is the largest primitive, including reinforced frame nodes.
+        required = max(def.minCell, def.clearCore + 1.2*def.diameter*def.factor)/unit;
+        const sites = randomSites(half,scale,required,def.cellCount,def.seed,def.scatter);
+        g = network(half,0,def.seed,sites);
+        if (g.cells != def.cellCount)
+            throw regenError("A cell collapsed during clipping. Increase minimum diameter or change the random seed.", ["minCell","seed"]);
     }
-    if (estimate > 250)
-        throw regenError("More than 250 candidate cells. Increase pitch for this prototype.", ["pitch"]);
-    const g = network(half, def.variation, def.seed);
+    else
+    {
+        var estimate = 0;
+        for (var shift in [0,2])
+        {
+            var count = 1;
+            for (var h in half)
+                count *= ceil((h+2-1e-9-shift)/4) - ceil((-h-2+1e-9-shift)/4);
+            estimate += count;
+        }
+        if (estimate > 250)
+            throw regenError("More than 250 candidate cells. Increase pitch for this prototype.", ["pitch"]);
+        g = network(half, def.variation, def.seed, undefined);
+    }
     const radius = def.diameter / 2;
     var points = [];
     for (var node in g.nodes)
@@ -324,7 +415,7 @@ function makeVolume(context, id, def)
         const b = points[edge.b];
         const r = radius * (edge.kind > 0 ? def.factor : 1);
         if (norm(a-b) < 0.0001 * millimeter)
-            throw regenError("Near-coincident section. Adjust pitch slightly.", ["pitch"]);
+            throw regenError("Near-coincident section. Change seed or adjust spacing.", ["seed"]);
         if (def.solid)
             fCylinder(context, eid, { "bottomCenter" : a, "topCenter" : b, "radius" : r });
         else
@@ -354,9 +445,9 @@ function makeVolume(context, id, def)
             opBoolean(context, id + "trim", { "tools" : bodies, "operationType" : BooleanOperationType.INTERSECTION });
         }
         if (size(evaluateQuery(context, bodies)) != 1)
-            throw regenError("Lattice did not form one solid. Adjust pitch or diameter.");
+            throw regenError("Lattice did not form one solid. Adjust seed or diameter.");
     }
-    return [g.cells, size(g.nodes), size(g.edges), g.outer, g.frame];
+    return [g.cells, size(g.nodes), size(g.edges), g.outer, g.frame, required];
 }
 
 annotation { "Feature Type Name" : "Voronoi Volume" }
@@ -370,16 +461,32 @@ export const voronoiVolume = defineFeature(function(context is Context, id is Id
             annotation { "Name" : "Rectangular solid", "Filter" : EntityType.BODY && BodyType.SOLID, "MaxNumberOfPicks" : 1 }
             definition.target is Query;
         }
-        annotation { "Name" : "Kelvin pitch" }
-        isLength(definition.pitch, VOLUME_PITCH);
+        annotation { "Name" : "Random distribution", "Default" : true }
+        definition.randomMode is boolean;
+        if (definition.randomMode)
+        {
+            annotation { "Name" : "Cell count" }
+            isInteger(definition.cellCount, SITE_COUNT);
+            annotation { "Name" : "Minimum cell diameter", "Description" : "Diameter of a sphere that must fit around every seed inside its cell before adding struts." }
+            isLength(definition.minCell, MIN_CELL);
+            annotation { "Name" : "Minimum clear core", "Description" : "Diameter kept free of struts at the seed, allowing for the largest reinforced node." }
+            isLength(definition.clearCore, CORE_SIZE);
+            annotation { "Name" : "Randomness (%)", "Description" : "100 accepts the first valid point. Lower settings favour more evenly spaced random sites." }
+            isInteger(definition.scatter, SCATTER);
+        }
+        else
+        {
+            annotation { "Name" : "Kelvin pitch" }
+            isLength(definition.pitch, VOLUME_PITCH);
+            annotation { "Name" : "Kelvin variation (%)" }
+            isInteger(definition.variation, VARIATION);
+        }
         annotation { "Name" : "X scale" }
         isReal(definition.scaleX, CELL_SCALE);
         annotation { "Name" : "Y scale" }
         isReal(definition.scaleY, CELL_SCALE);
         annotation { "Name" : "Z scale" }
         isReal(definition.scaleZ, CELL_SCALE);
-        annotation { "Name" : "Randomness (%)", "Description" : "Displace BCC sites and recompute the Voronoi cells. Zero restores regular Kelvin cells." }
-        isInteger(definition.variation, VARIATION);
         annotation { "Name" : "Random seed" }
         isInteger(definition.seed, RANDOM_SEED);
         annotation { "Name" : "Strut diameter" }
@@ -405,7 +512,9 @@ export const voronoiVolume = defineFeature(function(context is Context, id is Id
         if (definition.demo)
             opDeleteBodies(context, id + "removeDemo", { "entities" : definition.target });
         reportFeatureInfo(context, id, totals[0] ~ " cells, " ~ totals[1] ~ " nodes, " ~
-            totals[2] ~ " struts including " ~ totals[3] ~ " external (" ~ totals[4] ~ " frame).");
+            totals[2] ~ " struts including " ~ totals[3] ~ " external (" ~ totals[4] ~ " frame)." ~
+            (definition.randomMode ? " Minimum cell diameter enforced " ~ (round(totals[5]*1000)/1000) ~ " mm." : ""));
     }, { "demo" : true, "pitch" : 20*millimeter, "diameter" : 1.5*millimeter,
+         "randomMode" : true, "cellCount" : 12, "minCell" : 4*millimeter, "clearCore" : millimeter, "scatter" : 85,
          "scaleX" : 1, "scaleY" : 1, "scaleZ" : 1, "variation" : 0, "seed" : 42,
          "factor" : 1, "solid" : false, "trim" : true });
